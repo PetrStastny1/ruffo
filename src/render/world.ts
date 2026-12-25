@@ -4,6 +4,7 @@ import {
   PerspectiveCamera, PlaneGeometry, RepeatWrapping, Scene, ShaderMaterial, SphereGeometry, SRGBColorSpace, TorusGeometry, WebGLRenderer,
 } from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import { TUNING, type Box, type Run } from '../game/logic/run.ts'
 
 // The coast in three.js: sand-stone quays with grass tops, wooden posts, the sea, distant islands and a lighthouse.
@@ -218,7 +219,9 @@ export class World {
   /** Swap in the rigged Meshy model when it exists. */
   async loadRuffo(url: string): Promise<void> {
     try {
-      const gltf = await new GLTFLoader().loadAsync(url)
+      const loader = new GLTFLoader()
+      loader.setMeshoptDecoder(MeshoptDecoder)
+      const gltf = await loader.loadAsync(url)
       const m = gltf.scene
       m.traverse((o) => { if ((o as Mesh).isMesh) { o.castShadow = true; (o as Mesh).frustumCulled = false } })
       // Fit to Ruffo's height in the rules, feet at 0, facing +x.
@@ -243,15 +246,24 @@ export class World {
     }
   }
 
+  /** Meshy clip names: Running, Walking, Idle, Jump_Run. */
+  private static CLIPS: Record<string, string> = { run: 'running', idle: 'idle', jump: 'jump_run', fall: 'jump_run', walk: 'walking' }
+
   private play(name: string): void {
     if (!this.mixer || this.current === name) return
-    const pick = [...this.actions.keys()].find((k) => k.includes(name))
-    if (!pick) return
-    const next = this.actions.get(pick)!
-    const prev = this.current ? [...this.actions.entries()].find(([k]) => k.includes(this.current))?.[1] : undefined
-    next.reset().fadeIn(0.15).play()
-    if (name === 'jump') next.setLoop(LoopOnce, 1).clampWhenFinished = true
-    prev?.fadeOut(0.15)
+    const next = this.actions.get(World.CLIPS[name])
+    if (!next) return
+    const prev = this.current ? this.actions.get(World.CLIPS[this.current]) : undefined
+    if (prev === next) { this.current = name; return }
+    next.reset()
+    if (name === 'jump') {
+      next.setLoop(LoopOnce, 1)
+      next.clampWhenFinished = true
+      // Start past the run-up so the take-off matches the button press.
+      next.time = next.getClip().duration * 0.3
+    }
+    next.fadeIn(0.12).play()
+    prev?.fadeOut(0.12)
     this.current = name
   }
 
@@ -290,11 +302,11 @@ export class World {
     })
     // Camera: follows with a lead in the running direction; rises only when Ruffo climbs.
     const portrait = this.camera.aspect < 1
-    const lead = portrait ? 1.2 : 3.2
+    const lead = portrait ? 0.8 : 2.4
     this.camX += (r.x + r.facing * lead - this.camX) * Math.min(1, dt * 3)
     const targetY = Math.max(3, r.y + 1.8)
     this.camY += (targetY - this.camY) * Math.min(1, dt * 2)
-    const dist = portrait ? 19 : 15
+    const dist = portrait ? 14 : 10.5
     this.camera.position.set(this.camX, this.camY + 0.9, dist)
     this.camera.lookAt(this.camX, this.camY + 0.4, 0)
     this.sunLight.position.set(this.camX - 12, 20, 14)
