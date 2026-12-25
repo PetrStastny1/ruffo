@@ -1,3 +1,5 @@
+import { worldOf, WORLDS, type WorldId } from './recipes.ts'
+
 // The time of day and the weather of each level. Colours multiply the painted backdrop and the sea (linear, 1 = as painted).
 
 export interface Look {
@@ -15,6 +17,10 @@ export interface Look {
   ambient: { sky: string; ground: string; power: number; env: number }
   night?: boolean
   rain?: boolean
+  /** Snow, ash or sparks: their colour and how fast they come down (m/s; below 0 they rise). */
+  flakes?: { colour: string; fall: number }
+  /** Northern lights in the night sky. */
+  aurora?: boolean
   /** Which part of the painted coast is behind the start (pixel column of the 1888 px strip), and whether it is mirrored. */
   view: number
   mirror?: boolean
@@ -62,7 +68,51 @@ const DAWN: Look = {
   ambient: { sky: '#e6dcff', ground: '#f0b8a0', power: 0.8, env: 0.55 },
 }
 
-export const LOOKS: Record<string, Look> = {
+/** Fog on the water: pale and close. */
+const FOG: Look = {
+  ...DAY, sky: [0.86, 0.9, 0.94], land: [0.86, 0.9, 0.94], colour: 0.45, haze: { amount: 0.66, colour: '#d5e0e6' }, water: { amount: 0.45, colour: '#9db7c2' },
+  sun: { colour: '#f2f4ee', power: 1.5, from: [-10, 20, 13] },
+  ambient: { sky: '#e6eef2', ground: '#b9b4a6', power: 1.0, env: 0.6 },
+}
+/** Ash in the air, the light of a fire somewhere behind it. */
+const ASH: Look = {
+  ...SQUALL, sky: [0.62, 0.42, 0.4], land: [0.72, 0.5, 0.44], colour: 0.55, haze: { amount: 0.42, colour: '#c77b5c' }, water: { amount: 0.5, colour: '#5d4f5c' },
+  sun: { colour: '#ffb488', power: 1.7, from: [12, 14, 12] },
+  ambient: { sky: '#e8c2b0', ground: '#6b4a42', power: 0.8, env: 0.42 }, rain: false, flakes: { colour: '#4a4244', fall: 1.1 },
+}
+const EMBER: Look = {
+  ...NIGHT, sky: [0.3, 0.07, 0.09], land: [0.36, 0.14, 0.15], colour: 0.9, haze: { amount: 0.3, colour: '#8c2c1c' },
+  sun: { colour: '#ff9a6a', power: 1.2, from: [10, 18, 12] },
+  ambient: { sky: '#d98a7a', ground: '#4a2a2c', power: 0.6, env: 0.2 }, flakes: { colour: '#ff8a3a', fall: -1.6 },
+}
+const SNOWFALL: Look = {
+  ...DAY, sky: [0.74, 0.8, 0.88], land: [0.8, 0.86, 0.94], colour: 0.5, haze: { amount: 0.45, colour: '#dfe9f2' }, water: { amount: 0.4, colour: '#6f97ad' },
+  sun: { colour: '#eef5ff', power: 1.6, from: [-9, 20, 13] },
+  ambient: { sky: '#e6f0fa', ground: '#c3cfdd', power: 1.0, env: 0.6 }, flakes: { colour: '#ffffff', fall: 1.5 },
+}
+const AURORA: Look = { ...NIGHT, sky: [0.05, 0.1, 0.2], ambient: { sky: '#86d8c8', ground: '#34485c', power: 0.62, env: 0.18 }, aurora: true }
+
+/** What each world adds to every look of its own: the light thrown back by its ground, colder or darker water. */
+const AIR: Record<WorldId, (l: Look) => Look> = {
+  coast: (l) => l,
+  isles: (l) => ({ ...l, ambient: { ...l.ambient, power: l.ambient.power * 0.92 }, sun: { ...l.sun, power: l.sun.power * 0.9 } }),
+  volcano: (l) => ({ ...l, sun: { ...l.sun, power: l.sun.power * 1.12 } }),
+  fjord: (l) => ({ ...l, water: l.water ?? { amount: 0.3, colour: '#3f86b4' }, ambient: { ...l.ambient, ground: l.night ? l.ambient.ground : '#cddcec' } }),
+  wreck: (l) => ({ ...l, water: l.water ?? { amount: 0.28, colour: '#3b8094' }, sun: { ...l.sun, power: l.sun.power * 1.05 } }),
+}
+
+/** Twenty looks per world, in the order of its levels. The first ten of the coast have their own below. */
+const DAYS: Record<WorldId, Look[]> = {
+  coast: [DAY, DAY, MORNING, DAY, DAY, SUNSET, DUSK, SQUALL, NIGHT, DAWN, DAY, MORNING, DAY, DAY, SUNSET, FOG, DAY, DAY, NIGHT, DAWN],
+  isles: [DAY, DAY, MORNING, DAY, DAY, DAY, SUNSET, DAY, MORNING, DAY, DUSK, DAY, DAY, DAWN, DAY, FOG, SUNSET, NIGHT, SQUALL, DAY],
+  volcano: [DAY, DAY, ASH, DAY, MORNING, DAY, FOG, ASH, DAY, DAWN, DAY, SUNSET, DAY, ASH, DUSK, DAY, MORNING, EMBER, SQUALL, EMBER],
+  fjord: [DAY, DAY, MORNING, DAY, SNOWFALL, DAY, DAY, SNOWFALL, DAWN, SUNSET, NIGHT, DAY, FOG, DAY, AURORA, DAY, DUSK, AURORA, SNOWFALL, DAWN],
+  wreck: [DAY, DAY, SUNSET, DAY, MORNING, SQUALL, DAY, FOG, DAY, DAWN, DAY, DUSK, DAY, NIGHT, SQUALL, SUNSET, SQUALL, NIGHT, FOG, SUNSET],
+}
+/** Where the start looks in the painted strip, spread so that neighbours never share a view. */
+const VIEWS = [1120, 760, 1360, 980, 560, 1240, 860, 1420, 1040, 660]
+
+const OWN: Record<string, Look> = {
   home: { ...DAY, view: 1180 },
   'coast-1': DAY,
   'coast-2': { ...DAY, view: 1120 },
@@ -75,4 +125,12 @@ export const LOOKS: Record<string, Look> = {
   'coast-9': { ...NIGHT, view: 1010 },
   'coast-10': { ...DAWN, view: 1130, mirror: true },
 }
-export const lookOf = (id: string): Look => LOOKS[id] ?? DAY
+
+export function lookOf(id: string): Look {
+  if (OWN[id]) return OWN[id]
+  const world = worldOf(id)
+  const k = Number(id.split('-')[1]) - 1
+  const look = DAYS[world][k]
+  if (!look) return DAY
+  return { ...AIR[world](look), view: VIEWS[(k * 3 + WORLDS.indexOf(world)) % VIEWS.length], mirror: k % 4 === 1 || k % 4 === 2 }
+}

@@ -1,4 +1,5 @@
 import type { Level } from '../game/logic/run.ts'
+import made from './levels.json' with { type: 'json' }
 import { Track } from './track.ts'
 
 // Coast 1-1, "Harbour Steps": stone quays over the sea, a wooden pier, low floating blocks.
@@ -17,27 +18,26 @@ const coast1: Level = {
     block(34, 3.2, 2, 0.5),
     quay(38, 8),
     block(41, 3, 3, 0.5),
-    quay(49, 3, 1.5),
-    quay(54.5, 2, 2.5),
+    quay(48.4, 4.6, 1.5),
+    quay(55, 3.4, 2.2),
     quay(60, 10),
     block(63, 3, 2.5, 0.5),
     block(66.5, 4.6, 2.5, 0.5),
-    quay(73, 3, 2),
+    quay(72.2, 4.8, 1.8),
     quay(79.5, 12),
   ],
   shells: [
     { x: 7, y: 2 }, { x: 8.5, y: 2 }, { x: 13.2, y: 3 },
     { x: 18.5, y: 1.5 }, { x: 24.5, y: 3 }, { x: 31, y: 4 },
     { x: 35, y: 4.4 }, { x: 42.5, y: 4.2 }, { x: 47.5, y: 4 },
-    { x: 55.5, y: 3.5 }, { x: 64.2, y: 4.2 }, { x: 67.7, y: 5.8 },
-    { x: 71, y: 4.8 }, { x: 74.5, y: 3 }, { x: 84, y: 2 }, { x: 68.5, y: 1.5 },
+    { x: 56.6, y: 3.2 }, { x: 64.2, y: 4.2 }, { x: 67.7, y: 5.8 },
+    { x: 71, y: 4.8 }, { x: 74.6, y: 2.8 }, { x: 84, y: 2 }, { x: 68.5, y: 1.5 },
   ],
-  // Crabs on the long quays, gulls gliding over three gaps.
+  // Crabs on the long quays, one gull over a gap near the end.
   enemies: [
     { kind: 'crab', x0: 8, x1: 11, y: 1 },
     { kind: 'crab', x0: 15.5, x1: 17, y: 1 },
     { kind: 'crab', x0: 40, x1: 45, y: 1 },
-    { kind: 'gull', x0: 45.5, x1: 50, y: 4.6 },
     { kind: 'crab', x0: 61, x1: 66, y: 1 },
     { kind: 'gull', x0: 70, x1: 74, y: 5 },
     { kind: 'crab', x0: 81, x1: 86, y: 1 },
@@ -109,14 +109,14 @@ const rot = new Track('coast-4')
 const urchins = new Track('coast-5')
   .quay(12, 1, { urchins: [6, 9.5], shells: [[6, 2.4], [9.5, 2.4]] })
   .gap(2.6, { shells: [[1.3, 3.2]] })
-  .quay(10, 1, { urchins: [3.4, 4.2, 7.8], shells: [[3.8, 2.6], [6, 1], [7.8, 2.4]] })
+  .quay(10, 1, { urchins: [3.8, 7.8], shells: [[3.8, 2.6], [5.8, 1], [7.8, 2.4]] })
   .gap(2.4)
   .deck(3, 2.4, { shells: [[1.5, 1]] })
   .gap(2.4)
-  .quay(11, 1, { crabs: [[4.6, 7.6]], urchins: [3.4, 8.8], shells: [[6, 2.6], [8.8, 2.4]], flag: true })
-  .above(4.6, 3, 3.9, [[0.8, 1], [2.2, 1]])
+  .quay(12.4, 1, { crabs: [[4.4, 8]], urchins: [10.2], shells: [[6.6, 2.6], [10.2, 2.4]], flag: true })
+  .above(5.2, 3, 3.9, [[0.8, 1], [2.2, 1]])
   .gap(3, { gulls: [[-0.5, 3.4, 4.2]] })
-  .quay(9, 1.8, { urchins: [2.8, 5, 5.8], crates: [[7.2, true]], shells: [[5.4, 2.6]] })
+  .quay(9.6, 1.8, { urchins: [2.6, 5.8], crates: [[7.8, true]], shells: [[5.8, 2.6]] })
   .gap(3)
   .finish(1, { urchins: [3, 5.4], shells: [[3, 2.4], [5.4, 2.4]] })
 
@@ -144,8 +144,8 @@ const lifts = new Track('coast-6')
 
 // 7, "Gull Heights": high decks, gulls to step on.
 const gulls = new Track('coast-7')
-  .quay(9, 1, { drums: [7.4], shells: [[7.9, 3.2], [7.9, 4.6]] })
-  .gap(2.2)
+  .quay(9, 1, { drums: [7], shells: [[7.5, 3.2], [7.5, 4.6]] })
+  .gap(2.6)
   .deck(4, 5, { shells: [[2, 1]] })
   .gap(3, { gulls: [[-0.8, 3.4, 6.9]], shells: [[1.5, 8.4]] })
   .deck(3, 5.4, { shells: [[1.5, 1]] })
@@ -166,7 +166,7 @@ const squall = new Track('coast-8')
   .gap(1.2).rotten(3, 1.5, 1.4, 0.8, 0.4, true).gap(1)
   .raft(2.6, 1.8, 3.4, 0, 4.4)
   .gap(1).rotten(2, 1.5, 1.6, 0.9, 0, true).gap(1)
-  .quay(6, 1.5, { urchins: [3.4], crates: [[4.6, true]], shells: [[3.4, 2.4]], flag: true })
+  .quay(7, 1.5, { urchins: [2.8], crates: [[5.2, true]], shells: [[2.8, 2.4]], flag: true })
   .gap(1)
   .raft(2.6, 1.5, 0, 3, 4.4)
   .gap(1).rotten(4, 1.4, 4.4, 1, -0.5, true).gap(1.6)
@@ -204,12 +204,13 @@ const bay = new Track('coast-10')
   .gap(1.2, { gulls: [[-6.5, -1, 6]], shells: [[-3, 4.8]] })
   .quay(9, 2, { crabs: [[2.5, 4.5]], crates: [[6, true]], flag: true, shells: [[3.5, 2.5]] })
   .gap(1)
-  .raft(2.6, 2.2, 0, 4, 5)
-  .gap(1, { shells: [[-2.3, 7.6]] })
-  .deck(3.4, 5.6, { shells: [[1.7, 1]] })
+  .raft(3, 2.2, 0, 4, 5)
+  .gap(0.8, { shells: [[-2.3, 7.6]] })
+  .deck(3.8, 5.4, { shells: [[1.7, 1]] })
   .gap(2.8, { gulls: [[-0.4, 3.2, 7]] })
   .deck(3, 4.4)
-  .gap(1.4).rotten(3, 1.4, 3.6, 1.2, -0.7, true).gap(1.6)
+  .gap(1).rotten(3, 1.6, 3.8, 0.8, -0.6, true).gap(1.2)
   .finish(1, { crabs: [[2.5, 6]], urchins: [7.4], shells: [[4.2, 2.5], [7.4, 2.4]] }, 15)
 
-export const levels: Level[] = [coast1, drums, ferry, rot, urchins, lifts, gulls, squall, night, bay]
+/** The ten above by hand, the other ninety from recipes.ts by tools/levels.ts. */
+export const levels: Level[] = [coast1, drums, ferry, rot, urchins, lifts, gulls, squall, night, bay, ...(made as Level[])]

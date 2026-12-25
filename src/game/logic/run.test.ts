@@ -3,6 +3,10 @@ import assert from 'node:assert/strict'
 import { revive, startRun, starBits, step, shellHidden, TUNING, type Level } from './run.ts'
 import { solve } from './bot.ts'
 import { levels } from '../../content/levels.ts'
+import proofs from '../../content/proofs.json' with { type: 'json' }
+import { levelIds, makeLevel } from '../../content/generate.ts'
+import { RECIPES } from '../../content/recipes.ts'
+import { pack, unpack } from './proof.ts'
 
 const flat: Level = {
   id: 't', solids: [{ x: 0, y: -1, w: 10, h: 2 }, { x: 14, y: -1, w: 10, h: 2 }], shells: [{ x: 5, y: 1.5 }],
@@ -72,14 +76,16 @@ test('walls stop Ruffo', () => {
   assert.ok(run.ruffo.x <= 6 - TUNING.width / 2 + 1e-9)
 })
 
-for (const level of levels) {
+/** The hand-made levels are searched; the others come with the bot's inputs from tools/levels.ts. */
+const byHand = levels.filter((l) => !RECIPES[l.id])
+for (const level of byHand) {
   test(`${level.id} can be finished without falling in the sea`, () => {
     const result = solve(startRun(level))
     assert.equal(result.done, true)
   })
 }
 
-for (const level of levels) {
+for (const level of byHand) {
   test(`${level.id} can be finished with plain jumps only (the flap is a help, never a must)`, () => {
     const flap = TUNING.flapSpeed
     TUNING.flapSpeed = 0
@@ -90,6 +96,31 @@ for (const level of levels) {
     }
   })
 }
+
+test('all hundred levels are there, in order, and those made from recipes are as their recipe and seed make them', () => {
+  assert.deepEqual(levels.map((l) => l.id), levelIds())
+  for (const l of levels) {
+    const p = (proofs as Record<string, { seed: number }>)[l.id]
+    if (RECIPES[l.id]) assert.deepEqual(l, makeLevel(l.id, p.seed), `${l.id}: run tools/levels.ts again`)
+  }
+})
+
+test('levels 11-100 can be finished without a hit or a splash, also without the flap', () => {
+  assert.deepEqual(unpack(pack(unpack('r12j8w3p1'))), unpack('r12j8w3p1'))
+  const flap = TUNING.flapSpeed
+  try {
+    for (const [id, p] of Object.entries(proofs as Record<string, { plain: string; noFlap: string }>)) {
+      for (const [inputs, speed] of [[p.plain, flap], [p.noFlap, 0]] as const) {
+        TUNING.flapSpeed = speed
+        const run = startRun(levels.find((l) => l.id === id)!)
+        for (const input of unpack(inputs)) for (const e of step(run, input)) assert.ok(e.type !== 'hurt' && e.type !== 'splash', `${id}: ${e.type}`)
+        assert.equal(run.done, true, id)
+      }
+    }
+  } finally {
+    TUNING.flapSpeed = flap
+  }
+})
 
 const arena = (extra: Partial<Level>): Level => ({ ...flat, solids: [{ x: 0, y: -1, w: 30, h: 2 }], goal: { x: 28, y: 1 }, length: 30, shells: [], ...extra })
 
@@ -200,6 +231,55 @@ test('an urchin hurts from every side and does not mind the bill', () => {
     assert.ok(seen.includes('hurt'))
     assert.ok(!seen.includes('stomp') && !seen.includes('bonk'))
   }
+})
+
+test('ice: slow to start, long to stop', () => {
+  const slide = (ice: boolean) => {
+    const run = startRun(arena({ solids: [{ x: 0, y: -1, w: 60, h: 2, ice }], length: 60, goal: { x: 58, y: 1 } }))
+    for (let i = 0; i < 60; i++) step(run, right)
+    const ran = run.ruffo.x
+    for (let i = 0; i < 90; i++) step(run, idle)
+    return { ran, slid: run.ruffo.x - ran }
+  }
+  assert.ok(slide(true).ran < slide(false).ran - 0.4)
+  assert.ok(slide(true).slid > slide(false).slid + 1.5)
+})
+
+test('wind carries a jump further or shorter, and a rising wind holds Ruffo up', () => {
+  const leap = (push: number) => {
+    const run = startRun(arena({ winds: [{ x: 0, y: 1, w: 30, h: 8, push }] }))
+    for (let i = 0; i < 40; i++) step(run, right)
+    const from = run.ruffo.x
+    step(run, { ...right, jump: true })
+    for (let i = 0; i < 120 && !run.ruffo.onGround; i++) step(run, { ...right, jump: true })
+    return run.ruffo.x - from
+  }
+  assert.ok(leap(2.4) > leap(0) + 1.2 && leap(-2.4) < leap(0) - 1.2)
+  const run = startRun(arena({ winds: [{ x: 1, y: 1, w: 2.4, h: 4, lift: 8 }] }))
+  let top = 0
+  for (let i = 0; i < 180; i++) { step(run, idle); top = Math.max(top, run.ruffo.y) }
+  assert.ok(top > 4.5 && top < 6.5)
+  assert.ok(run.ruffo.y > 3.5, 'he floats at the top')
+})
+
+test('a geyser throws Ruffo up while it blows and leaves him alone in between', () => {
+  const run = startRun(arena({ vents: [{ x: 1.4, y: 1, h: 4, period: 4, phase: 0.5 }] }))
+  const seen: { tick: number; y: number }[] = []
+  let blown = false
+  for (let i = 0; i < 230; i++) { if (step(run, idle).some((e) => e.type === 'vent')) blown = true; seen.push({ tick: i, y: run.ruffo.y }) }
+  assert.ok(seen.slice(0, 115).every((s) => s.y === 1), 'quiet first')
+  assert.ok(blown && Math.max(...seen.map((s) => s.y)) > 5)
+})
+
+test('a swinging anchor hurts, and there is a moment to slip under it', () => {
+  const anchors = [{ x: 8, y: 6.2, len: 4.4, arc: 1, period: 3 }]
+  const waits = Array.from({ length: 12 }, (_, k) => {
+    const run = startRun(arena({ anchors }))
+    let hurt = false
+    for (let i = 0; i < 300 && !run.done && run.ruffo.x < 14; i++) hurt = step(run, i < k * 15 ? idle : right).some((e) => e.type === 'hurt') || hurt
+    return hurt
+  })
+  assert.ok(waits.includes(true) && waits.includes(false))
 })
 
 test('levels: ids are unique, every shell and checkpoint sits inside the level, starts and goals stand on ground', () => {

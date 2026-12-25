@@ -34,9 +34,11 @@ const play = async (page: Page) => {
   await page.waitForSelector('.hud:not([hidden])')
 }
 
+const errors: string[] = []
+test.beforeEach(({ page }) => { errors.length = 0; page.on('pageerror', (e) => errors.push(e.message)) })
+test.afterEach(() => { expect(errors).toEqual([]) })
+
 test('shells buy a hat, and everything survives a reload', async ({ page }) => {
-  const errors: string[] = []
-  page.on('pageerror', (e) => errors.push(e.message))
   await title(page)
   await expect(page.locator('.row .btn')).toHaveCount(2)
   await play(page)
@@ -58,7 +60,6 @@ test('shells buy a hat, and everything survives a reload', async ({ page }) => {
   await page.waitForSelector('.screen.title')
   expect(await saved(page)).toMatchObject({ shells: 10, wearing: { hat: 'sailor' } })
   await expect(page.locator('.pill.wallet')).toHaveText('10')
-  expect(errors).toEqual([])
 })
 
 test('out of hearts: one second chance for shells, then from the beginning', async ({ page }) => {
@@ -105,4 +106,27 @@ test('on a portal with ads: doubling the shells and the second chance are offere
   await expect(page.locator('.card')).toHaveCount(0)
   expect((await saved(page)).shells).toBe(20)
   expect(await page.evaluate(() => (window as unknown as { calls: string[] }).calls)).toEqual(['loaded', 'start', 'stop', 'break', 'start', 'stop', 'start'])
+})
+
+test('the last level of a world shows the next one, and the map opens it', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (localStorage.getItem('ruffo/save')) return
+    const stars = Object.fromEntries(Array.from({ length: 19 }, (_, i) => [`coast-${i + 1}`, 7]))
+    localStorage.setItem('ruffo/save', JSON.stringify({ v: 1, shells: 5, stars, owned: [], wearing: {}, daily: { day: -1, streak: 0 }, sound: false, music: false, lang: 'en' }))
+  })
+  await title(page)
+  await play(page)
+  await finish(page, 3)
+  await expect(page.locator('.card .world')).toContainText('White Islands')
+  await page.waitForTimeout(1500)
+  await page.screenshot({ path: 'test-results/new-world.png' })
+  await page.click('.card .btn.wide')
+  await page.waitForFunction(() => (window as unknown as Dev).ruffo.run().level.id === 'isles-1')
+  await page.click('.hud .btn')
+  await page.click('.card .pair .btn:nth-child(2)')
+  await page.click('.row .btn:nth-child(1)')
+  await expect(page.locator('.world')).toHaveCount(5)
+  await expect(page.locator('.world.ahead')).toHaveCount(3)
+  await expect(page.locator('.level')).toHaveCount(100)
+  await expect(page.locator('.level:not(.locked)')).toHaveCount(21)
 })

@@ -4,6 +4,7 @@
 - three.js (MIT).
 - `public/models/coast-kit.glb` (stones, pier, arch, lantern, barrels, jars, plants, rocks, buoy): own work, modelled by the script `tools/blender/coast_kit.py` in Blender.
 - Crab and seagull enemies: generated with Meshy Agent (Meshy 7.5) from concept images it drew in the style of Ruffo.
+- `public/models/worlds-kit.glb` and the land in `public/backdrop-isles.webp`, `-volcano`, `-fjord` and `-wreck`: own work, modelled and rendered by the scripts in `tools/blender/` in Blender; their sky and clouds are cut out of the coast backdrop above.
 - `public/models/accessories.glb` (hats, glasses, neckwear): own work, modelled by `tools/blender/accessories.py` in Blender.
 - Fonts in `public/fonts/`: Baloo 2 (Copyright 2019 The Baloo 2 Project Authors) and Lilita One (Copyright 2011 Juan Montoreano, Reserved Font Name Lilita), both SIL Open Font License 1.1.
 - Line icons in `src/ui/icons.ts`: Lucide (lucide.dev), ISC License, Copyright (c) Lucide Icons and Contributors.

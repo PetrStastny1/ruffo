@@ -5,6 +5,8 @@ import { step, type Input, type Run } from './run.ts'
 // `shellWorth` makes it go for shells and enemies too, for a run that is nice to watch.
 
 const CHUNK = 8
+/** Ticks without getting any further: longer than any raft, anchor or geyser takes. */
+const PATIENCE = 60 * 9
 const PLANS: Input[] = [
   { left: false, right: true, jump: false },
   { left: false, right: true, jump: true },
@@ -13,11 +15,11 @@ const PLANS: Input[] = [
   { left: false, right: true, jump: false, peck: true },
 ]
 
-function clone(run: Run): Run {
+export function clone(run: Run): Run {
   return { ...run, ruffo: { ...run.ruffo }, taken: [...run.taken], enemies: run.enemies.map((e) => ({ ...e })), crates: run.crates.map((c) => ({ ...c })), wear: [...run.wear] }
 }
 
-export interface BotResult { done: boolean; ticks: number; inputs: Input[]; furthest?: number }
+export interface BotResult { done: boolean; ticks: number; inputs: Input[]; furthest?: number; taken?: boolean[] }
 
 /** The bill only for what it is for: something to hit just ahead. Its lunge must never be needed to clear a gap. */
 function target(run: Run): boolean {
@@ -26,17 +28,20 @@ function target(run: Run): boolean {
   return run.crates.some((c) => !c.broken && ahead(c.x + 0.5, c.y)) || run.enemies.some((e) => e.alive && ahead(e.x, e.y))
 }
 
-const worth = (run: Run, shellWorth: number): number => {
+const worth = (run: Run, shellWorth: number, wanted?: ReadonlySet<number>): number => {
+  if (wanted) return run.ruffo.x + 25 * run.taken.reduce((n, t, i) => n + (t && wanted.has(i) ? 1 : 0), 0)
   if (!shellWorth) return run.ruffo.x
   const downed = run.enemies.filter((e) => !e.alive).length + run.crates.filter((c) => c.broken).length
   return run.ruffo.x + shellWorth * (run.taken.filter(Boolean).length + downed * 0.7)
 }
 
-export function solve(start: Run, { maxTicks = 60 * 120, beam = 60, shellWorth = 0 } = {}): BotResult {
+export function solve(start: Run, { maxTicks = 60 * 120, beam = 60, shellWorth = 0, wanted }: { maxTicks?: number; beam?: number; shellWorth?: number; wanted?: ReadonlySet<number> } = {}): BotResult {
   // The way here as a linked list, so a wide beam does not copy whole input logs.
   type Node = { run: Run; from: Node | null; plan: Input[] }
   let nodes: Node[] = [{ run: clone(start), from: null, plan: [] }]
   let furthest = start.ruffo.x
+  /** When the search last got further; it gives up after a while of waiting in vain. */
+  let moved = 0
   const inputsOf = (n: Node): Input[] => {
     const parts: Input[][] = []
     for (let at: Node | null = n; at; at = at.from) parts.push(at.plan)
@@ -61,15 +66,17 @@ export function solve(start: Run, { maxTicks = 60 * 120, beam = 60, shellWorth =
         }
         if (failed) continue
         if (node.run.done) {
-          if (!finished || worth(node.run, shellWorth) > worth(finished.run, shellWorth)) finished = node
+          if (!finished || worth(node.run, shellWorth, wanted) > worth(finished.run, shellWorth, wanted)) finished = node
         } else next.push(node)
       }
     }
-    if (finished) return { done: true, ticks: finished.run.ticks, inputs: inputsOf(finished) }
+    if (finished) return { done: true, ticks: finished.run.ticks, inputs: inputsOf(finished), taken: finished.run.taken }
+    const before = furthest
     for (const n of next) furthest = Math.max(furthest, n.run.ruffo.x)
-    if (!next.length) break
+    if (furthest > before + 0.05) moved = t
+    if (!next.length || t - moved > PATIENCE) break
     // Keep the best, and besides them the best that stand on something (they can wait for a raft); drop near-duplicates.
-    const value = new Map(next.map((n) => [n, worth(n.run, shellWorth) + (n.run.ruffo.onGround ? 0.3 : 0)]))
+    const value = new Map(next.map((n) => [n, worth(n.run, shellWorth, wanted) + (n.run.ruffo.onGround ? 0.3 : 0)]))
     next.sort((a, b) => value.get(b)! - value.get(a)!)
     const seen = new Set<string>()
     nodes = []
@@ -78,7 +85,7 @@ export function solve(start: Run, { maxTicks = 60 * 120, beam = 60, shellWorth =
     for (const n of next) {
       const r = n.run.ruffo
       if (r.onGround ? standing >= beam / 2 : flying >= beam) continue
-      const key = `${Math.round(r.x * 4)}:${Math.round(r.y * 4)}:${Math.round(r.vy)}:${r.flapped}:${shellWorth ? n.run.taken.filter(Boolean).length : 0}`
+      const key = `${Math.round(r.x * 4)}:${Math.round(r.y * 4)}:${Math.round(r.vy)}:${r.flapped}:${shellWorth || wanted ? n.run.taken.filter(Boolean).length : 0}`
       if (seen.has(key)) continue
       seen.add(key)
       nodes.push(n)

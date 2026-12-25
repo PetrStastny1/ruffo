@@ -100,7 +100,7 @@ export const SECOND_CHANCE = 20
 // ---------- the statue ----------
 
 /** Shares of all stars at which the statue gets its next piece. */
-export const STATUE_STEPS: readonly number[] = [0.1, 0.25, 0.45, 0.65, 0.85, 1]
+export const STATUE_STEPS: readonly number[] = [0.02, 0.1, 0.25, 0.45, 0.7, 1]
 
 export interface Statue {
   /** 0 = only the plinth … STATUE_STEPS.length = finished and gilded. */

@@ -18,7 +18,10 @@ import { Gadgets } from './gadgets.ts'
 import { loadAccessories, Wardrobe } from './accessories.ts'
 import type { Wearing } from '../game/logic/rewards.ts'
 import { Backdrop } from './backdrop.ts'
+import { worldOf } from '../content/recipes.ts'
 import { lookOf, type Look } from '../content/looks.ts'
+import { STYLES } from '../content/styles.ts'
+import { Flakes } from './flakes.ts'
 
 // The coast in three.js: the quays, piers and middle distance come from the Blender kit (coast.ts), the far distance is a
 // painted backdrop, the sea is a shader. Reads the run, never changes it.
@@ -131,6 +134,7 @@ export class World {
   private stage = new Group()
   private files: Promise<[Partial<Record<PropName, Prop>>, Kit | null]>
   private rain: LineSegments | null = null
+  private flakes: Flakes | null = null
   /** The bare model and its idle clip, for the statue. */
   private figure: { model: Object3D; idle?: AnimationClip } | null = null
   private statue: Statue | null = null
@@ -206,6 +210,9 @@ export class World {
     this.sunFrom.set(...look.sun.from)
     this.rain?.removeFromParent()
     this.rain = null
+    this.flakes?.points.removeFromParent()
+    this.flakes = look.flakes ? new Flakes(look.flakes.colour, look.flakes.fall) : null
+    if (this.flakes) this.scene.add(this.flakes.points)
     if (look.rain) {
       const pos: number[] = []
       for (let i = 0; i < 380; i++) {
@@ -222,7 +229,7 @@ export class World {
 
   /** Build a level: the Blender kit and the Meshy props where they loaded, simple shapes otherwise. */
   async build(run: Run): Promise<void> {
-    const [props, kit] = await this.files
+    const [[props, kit]] = await Promise.all([this.files, this.backdrop.load(worldOf(run.level.id))])
     this.stage.traverse((o) => { if ((o as InstancedMesh).isInstancedMesh) (o as InstancedMesh).dispose() })
     this.stage.clear()
     this.shells = []
@@ -244,7 +251,7 @@ export class World {
     this.gadgets = kit ? new Gadgets(this.stage, kit, run) : null
     for (const s of run.level.solids) {
       if (!kit) this.addSolid(s, stone, grass, wood)
-      if (s.h > 0.6 && props.pot) this.addPots(s, props.pot, run.level.goal.x)
+      if (s.h > 0.6 && props.pot && STYLES[worldOf(run.level.id)].pots) this.addPots(s, props.pot, run.level.goal.x)
     }
     // Shells: golden scallops.
     const gold = new MeshStandardMaterial({ color: '#ffc63a', metalness: 0.6, roughness: 0.3, emissive: '#7a4a00', emissiveIntensity: 0.25 })
@@ -641,6 +648,7 @@ export class World {
     this.camera.position.set(this.camX, this.camY + 0.9, dist)
     this.camera.lookAt(this.camX, this.camY + 0.4, 0)
     this.backdrop.frame(this.camX, this.camY + 0.9, this.camera.position.z, this.time)
+    this.flakes?.frame(this.time, this.camX, this.camY)
     if (this.rain) this.rain.position.set(this.camX, this.camY - 5 - ((this.time * 17) % 3.77) + 3, 0)
     this.sunLight.position.copy(this.sunFrom).setX(this.camX + this.sunFrom.x)
     this.sunLight.target.position.set(this.camX, 0, 0)

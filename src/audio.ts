@@ -108,6 +108,33 @@ function tone(freq: number, to: number, dur: number, type: OscillatorType = 'squ
   o.stop(t + dur)
 }
 
+let noise: AudioBuffer | null = null
+/** Noise through a band that slides from one pitch to another: air, steam. */
+function rush(dur: number, from: number, to: number, vol: number): void {
+  if (!ctx || !master) return
+  if (!noise) {
+    noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate)
+    const d = noise.getChannelData(0)
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
+  }
+  const t = ctx.currentTime
+  const s = ctx.createBufferSource()
+  s.buffer = noise
+  s.loop = true
+  const band = ctx.createBiquadFilter()
+  band.type = 'bandpass'
+  band.Q.value = 0.8
+  band.frequency.setValueAtTime(from, t)
+  band.frequency.exponentialRampToValueAtTime(to, t + dur * 0.5)
+  const g = ctx.createGain()
+  g.gain.setValueAtTime(0.001, t)
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.06)
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur)
+  s.connect(band).connect(g).connect(effects!)
+  s.start(t)
+  s.stop(t + dur)
+}
+
 let hurtTurn = 0
 const vary = () => 0.94 + Math.random() * 0.12
 
@@ -125,6 +152,8 @@ export const hurt = () => { hurtTurn ^= 1; if (!say(hurtTurn ? 'hurt0' : 'hurt1'
 export const grumble = () => { say('grumble', 0.7) }
 /** A sail drum: a taut boing. */
 export const drum = () => { tone(150, 420, 0.22, 'triangle', 0.3); setTimeout(() => tone(260, 520, 0.18, 'sine', 0.16), 50) }
+/** A geyser: a rush of steam. */
+export const vent = () => rush(0.7, 500, 2600, 0.22)
 /** A rotten plank cracks, then lets go. */
 export const crack = () => { if (!sample('clack1', 0.55, 1.35)) tone(900, 300, 0.05, 'square', 0.1) }
 export const rot = () => { if (!sample('clack0', 0.7, 0.8)) tone(200, 70, 0.2, 'sawtooth', 0.12) }

@@ -1,4 +1,5 @@
 import { levels } from '../content/levels.ts'
+import { PER_WORLD, WORLDS, worldOf } from '../content/recipes.ts'
 import {
   buy, chest, CHEST, ITEMS, nextItem, openChest, openLevels, SECOND_CHANCE, starCount, statue, totalStars, wear, type Item, type Wearing,
 } from '../game/logic/rewards.ts'
@@ -156,6 +157,7 @@ export class Screens {
     const grid = el('div', 'grid levels')
     const open = openLevels(save, ids)
     ids.forEach((id, i) => {
+      if (i % PER_WORLD === 0) grid.appendChild(this.worldHead(i, i < open))
       const bits = save.stars[id] ?? 0
       const locked = i >= open
       const b = button(`level${locked ? ' locked' : ''}${i === open - 1 && !(bits & 1) ? ' now' : ''}`,
@@ -172,6 +174,16 @@ export class Screens {
       this.statueSeen = now.stage
       setTimeout(() => { if (this.screen === s) { world.growStatue(now.stage); sound.fanfare() } }, 700)
     }
+  }
+
+  /** The banner over a world's twenty levels; a world still ahead stays in the dark. */
+  private worldHead(first: number, open: boolean): HTMLElement {
+    const world = worldOf(ids[first])
+    const mine = ids.slice(first, first + PER_WORLD)
+    const h = el('div', `world${open ? '' : ' ahead'}`,
+      `<b>${t(`world_${world}` as Key)}</b><span>${open ? `<span class="star on">${icon('star', 18)}</span>${totalStars(this.host.save, mine)}/${mine.length * 3}` : `${icon('lock', 16)}${t('worldLocked', { n: first })}`}</span>`)
+    h.style.backgroundImage = `url(${import.meta.env.BASE_URL}world-${world}.webp)`
+    return h
   }
 
   // ---------- shop ----------
@@ -374,7 +386,15 @@ export class Screens {
         right.appendChild(box)
       } else right.appendChild(el('p', 'note', t('allOwned')))
       if (grew) right.appendChild(button('quiet grew', `<span class="star on">${icon('star', 24)}</span><span>${t('statueGrew')}</span><b>${t('see')}</b>`, () => { sound.tap(); this.toHome((s) => s.map()) }))
-      if (r.index + 1 < ids.length) right.appendChild(button('wide', `${t('next')} ${icon('arrow-right', 24)}`, () => { sound.tap(); this.host.play(r.index + 1) }))
+      const last = r.index + 1 === ids.length
+      if (last) right.appendChild(el('p', 'note', t('end')))
+      else if ((r.index + 1) % PER_WORLD === 0 && r.newStars & 1) {
+        const next = WORLDS[(r.index + 1) / PER_WORLD]
+        const banner = el('div', 'world', `<b>${t('newWorld', { world: t(`world_${next}` as Key) })}</b>`)
+        banner.style.backgroundImage = `url(${import.meta.env.BASE_URL}world-${next}.webp)`
+        right.appendChild(banner)
+      }
+      if (!last) right.appendChild(button('wide', `${t('next')} ${icon('arrow-right', 24)}`, () => { sound.tap(); this.host.play(r.index + 1) }))
       const row = el('div', 'pair')
       row.append(button('quiet', `${icon('rotate-ccw', 20)} ${t('again')}`, r.again), button('quiet', `${icon('house', 20)} ${t('home')}`, () => this.host.home()))
       right.appendChild(row)

@@ -4,16 +4,22 @@ import {
 } from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
-import type { Box, Level } from '../game/logic/run.ts'
+import type { Box, Level, Solid } from '../game/logic/run.ts'
+import { STYLES, type Style } from '../content/styles.ts'
+import { worldOf } from '../content/recipes.ts'
 
-// The coast built from the Blender kit (tools/blender/coast_kit.py → public/models/coast-kit.glb): sand-stone quays laid
+// The track built from the Blender kits (tools/blender/coast_kit.py and worlds_kit.py → public/models/*-kit.glb): quays laid
 // block by block, wooden piers on rope-bound posts, rocks and foam at the water line, plants, arches with lanterns, barrels,
 // jars and buoys. Every level is laid out from the same few pieces, the same way each time.
 
 interface Part { geometry: BufferGeometry; matrix: Matrix4 }
 export type Kit = Map<string, Part>
 
-export const loadKit = (base: string): Promise<Kit | null> => loadPieces(`${base}models/coast-kit.glb`)
+/** The coast's pieces, which every world uses, and those of the later worlds. */
+export async function loadKit(base: string): Promise<Kit | null> {
+  const [coast, worlds] = await Promise.all([loadPieces(`${base}models/coast-kit.glb`), loadPieces(`${base}models/worlds-kit.glb`)])
+  return coast && new Map([...coast, ...(worlds ?? [])])
+}
 
 /** Every named mesh of a file made by tools/blender. */
 export async function loadPieces(url: string): Promise<Kit | null> {
@@ -119,6 +125,9 @@ function split(total: number, min: number, max: number, r: () => number): number
   return out
 }
 
+/** Pieces that are big at their own size, for when they stand in for a small plant. */
+const SMALL: Record<string, number> = { pine_b: 0.42, snow_a: 0.55, snow_b: 0.6, coral: 0.6, lavender: 0.85 }
+
 const WALL = [['stone_c', 0.7], ['stone_a', 1.0], ['stone_d', 1.15], ['stone_b', 1.4]] as const
 const CAPS = [['cap_c', 0.9], ['cap_a', 1.2], ['cap_b', 1.6]] as const
 /** The piece whose own width is closest to the wanted one, so it is stretched the least. */
@@ -152,11 +161,15 @@ void main(){
 }`
 
 /** Vertex-coloured material with a hand-painted grain: soft noise in world space, stretched along the wood's length. */
-function grained(scale: Vector3, strength: number): MeshStandardMaterial {
+/** `shades` repaints the piece from its darkest to its lightest tone, for stone of another kind. */
+function grained(scale: Vector3, strength: number, shades?: [string, string]): MeshStandardMaterial {
   const mat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, envMapIntensity: 0.55 })
+  // Three.js shares a compiled shader between materials that look alike to it; this one comes in two kinds.
+  mat.customProgramCacheKey = () => (shades ? 'grain-shades' : 'grain')
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uGrain = { value: scale }
     sh.uniforms.uGrainAmount = { value: strength }
+    if (shades) { sh.uniforms.uDark = { value: new Color(shades[0]) }; sh.uniforms.uLight = { value: new Color(shades[1]) } }
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vGrain;')
       .replace('#include <project_vertex>', `#include <project_vertex>
@@ -167,7 +180,7 @@ function grained(scale: Vector3, strength: number): MeshStandardMaterial {
         vGrain = (modelMatrix * grainPos).xyz;`)
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying vec3 vGrain; uniform vec3 uGrain; uniform float uGrainAmount;
+        varying vec3 vGrain; uniform vec3 uGrain; uniform float uGrainAmount;${shades ? ' uniform vec3 uDark, uLight;' : ''}
         float grainHash(vec3 p){ p = fract(p*0.3183099 + 0.1); p *= 17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
         float grainNoise(vec3 x){
           vec3 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
@@ -175,6 +188,7 @@ function grained(scale: Vector3, strength: number): MeshStandardMaterial {
                      mix(mix(grainHash(i+vec3(0,0,1)),grainHash(i+vec3(1,0,1)),f.x),mix(grainHash(i+vec3(0,1,1)),grainHash(i+vec3(1,1,1)),f.x),f.y),f.z);
         }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
+        ${shades ? 'diffuseColor.rgb = mix(uDark, uLight, smoothstep(0.04, 0.56, dot(diffuseColor.rgb, vec3(0.4, 0.5, 0.1))));' : ''}
         float grain = grainNoise(vGrain*uGrain)*0.6 + grainNoise(vGrain*uGrain*3.1 + 7.0)*0.4;
         float spots = smoothstep(0.68, 0.8, grainNoise(vGrain*uGrain*1.9 + 31.0));
         diffuseColor.rgb *= 1.0 + (grain - 0.5)*uGrainAmount - spots*uGrainAmount*0.28;`)
@@ -194,13 +208,20 @@ export class Coast {
   private kit: Kit
   private level: Level
   private r: () => number
-  private stone = grained(new Vector3(3.2, 4.2, 3.2), 0.42)
+  private style: Style
+  private stone: Material
+  private rock: Material
   private alongX = grained(new Vector3(1.1, 13, 13), 0.55)
   private alongY = grained(new Vector3(13, 1.1, 13), 0.55)
   private alongZ = grained(new Vector3(13, 13, 1.1), 0.55)
   private plain = new MeshStandardMaterial({ vertexColors: true, roughness: 0.8, envMapIntensity: 0.6 })
   private leaf = new MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: DoubleSide, envMapIntensity: 0.45 })
+  private ice = new MeshStandardMaterial({ vertexColors: true, roughness: 0.12, metalness: 0.05, envMapIntensity: 1.5 })
+  /** Sails that turn, and flames that flicker. */
+  private spinners: Object3D[] = []
+  private flames: Sprite[] = []
 
+  private landmarks = 0
   private lamps: Vector3[] = []
   private lampLights: PointLight[] = []
   private lit: boolean
@@ -216,6 +237,9 @@ export class Coast {
     this.level = level
     this.lit = lit
     this.clear = clear
+    this.style = STYLES[worldOf(level.id)]
+    this.stone = grained(new Vector3(3.2, 4.2, 3.2), 0.42, this.style.stone)
+    this.rock = grained(new Vector3(3.2, 4.2, 3.2), 0.42, this.style.rock)
     this.foamEdge.uniforms.uTint.value = foam
     this.foamRing.uniforms.uTint.value = foam
     let seed = 7
@@ -230,8 +254,10 @@ export class Coast {
   }
 
   private material(name: string): Material {
-    if (/^(leaves|vine|grass|blossom)/.test(name)) return this.leaf
-    if (/^(stone|cap|rock|arch)/.test(name)) return this.stone
+    if (/^(leaves|vine|grass|blossom|palm|fern|lavender)/.test(name)) return this.leaf
+    if (/^(stone|cap|arch)/.test(name)) return this.stone
+    if (name.startsWith('rock')) return this.rock
+    if (/^(ice|icicles)/.test(name)) return this.ice
     if (name === 'plank') return this.alongZ
     if (/^(beam|brace)/.test(name)) return this.alongX
     if (/^(post|barrel)/.test(name)) return this.alongY
@@ -264,9 +290,12 @@ export class Coast {
   }
 
   /** A sand-stone quay: two rows of cap slabs to walk on, courses of blocks down into the sea, rocks and foam at its foot. */
-  private quay(s: Box): void {
+  private quay(s: Solid): void {
     const r = this.r
+    const { style } = this
     const top = s.y + s.h
+    /** A wall stands on another quay: it needs blocks only down to there, and nothing on it. */
+    const wall = this.level.solids.some((q) => q !== s && Math.abs(q.y + q.h - s.y) < 0.01 && q.x < s.x + 0.01 && q.x + q.w > s.x + s.w - 0.01)
     const x0 = s.x
     const x1 = s.x + s.w
     const water = this.level.waterY
@@ -284,7 +313,7 @@ export class Coast {
     const course = 0.6
     for (let c = 0; ; c++) {
       const y = top - 0.3 - course / 2 - c * course
-      if (y < water - 0.75) break
+      if (y < (wall ? s.y : water - 0.75)) break
       let x = x0
       for (const w of split(s.w, 0.68, 1.45, r)) {
         const [name, own] = closest(WALL, w)
@@ -302,39 +331,47 @@ export class Coast {
     }
     // What shows in the joints between the blocks.
     const coreTop = top - 0.1
-    const core = new Mesh(new BoxGeometry(s.w - 0.5, coreTop - (water - 1.2), FRONT - 0.45 - BACK - 0.1), new MeshStandardMaterial({ color: '#a8845a', roughness: 1 }))
+    const core = new Mesh(new BoxGeometry(s.w - 0.5, coreTop - (water - 1.2), FRONT - 0.45 - BACK - 0.1), new MeshStandardMaterial({ color: style.core, roughness: 1 }))
     core.position.set(s.x + s.w / 2, (coreTop + water - 1.2) / 2, (FRONT - 0.45 + BACK + 0.1) / 2)
     core.receiveShadow = true
     this.scene.add(core)
-    // An arch on the long quays, barrels and jars at the back; nothing stands where Ruffo walks.
+    if (s.ice) this.glaze(s)
+    if (wall) return
+    // A landmark on the long quays, barrels and jars at the back; nothing stands where Ruffo walks.
     const taken: [number, number][] = []
     const free = (x: number, half: number) => taken.every(([a, b]) => x + half < a || x - half > b)
     const { goal } = this.level
     if (this.clear) taken.push(this.clear)
     if (goal.x > x0 && goal.x < x1) taken.push([goal.x - 3, goal.x + 6])
-    if (s.w >= 6) for (let x = x0 + 2.2; x < x1 - 1.5; x += 7.5) taken.push([x - 0.7, x + 0.7])
+    if (style.pots && s.w >= 6) for (let x = x0 + 2.2; x < x1 - 1.5; x += 7.5) taken.push([x - 0.7, x + 0.7])
+    for (const a of this.level.anchors ?? []) taken.push([a.x - 0.6, a.x + 0.6])
+    for (const v of this.level.vents ?? []) taken.push([v.x - 0.3, v.x + 1.5])
     if (s.w >= 7.5) {
-      for (let x = x0 + 4.6 + r() * 0.6; x < x1 - 2.2; x += 15) if (free(x, 1.6) && this.openSky(x, 2.4, top)) { this.archway(x, top); taken.push([x - 2.2, x + 2.2]) }
+      for (let x = x0 + 4.6 + r() * 0.6; x < x1 - 2.2; x += 15) if (free(x, 1.6) && this.openSky(x, 2.4, top)) { this.landmark(x, top); taken.push([x - 2.2, x + 2.2]) }
     }
     if (s.w >= 4) for (let x = x0 + 0.7 + r() * 2.5; x < x1 - 0.6; x += 3 + r() * 4) {
       if (!free(x, 0.45)) continue
-      const jar = r() < 0.45
-      this.put(jar ? 'amphora' : 'barrel', x, top - 0.01, BACK + 0.6 + r() * 0.15, 0.85 + r() * 0.25, r() * 6.3)
-      if (!jar && r() < 0.5 && free(x + 0.85, 0.4)) this.put('barrel', x + 0.82, top - 0.01, BACK + 0.45, 0.85, r() * 6.3)
+      const thing = style.clutter[Math.floor(r() * style.clutter.length)]
+      if (thing === 'torch') this.torch(x, top, BACK + 0.6)
+      else this.put(thing, x, top - 0.01, BACK + 0.6 + r() * 0.15, 0.85 + r() * 0.25, thing === 'chest' ? (r() - 0.5) * 0.8 : r() * 6.3, this.dye(thing))
+      if (thing === 'barrel' && r() < 0.5 && free(x + 0.85, 0.4)) this.put('barrel', x + 0.82, top - 0.01, BACK + 0.45, 0.85, r() * 6.3)
       taken.push([x - 0.5, x + 1.3])
     }
     if (this.lit) for (let x = x0 + 1.2; x < x1 - 0.4; x += 4.5) if (free(x, 0.3)) { this.lamp(x, top, BACK + 0.5); taken.push([x - 0.4, x + 0.4]) }
     // Plants along the back edge, vines over the front, tufts in the joints.
     for (let x = x0 + 0.5 + r() * 1.2; x < x1 - 0.4; x += 1.1 + r() * 1.6) {
       if (this.clear && x > this.clear[0] && x < this.clear[1]) continue
-      const name = ['leaves_a', 'leaves_b', 'leaves_flower'][Math.floor(r() * 3)]
-      this.put(name, x, top - 0.02, BACK + 0.25 + r() * 0.35, 1.2 + r() * 0.7, r() * 6.3)
+      const name = style.plants[Math.floor(r() * style.plants.length)]
+      this.put(name, x, top - 0.02, BACK + 0.25 + r() * 0.35, (1.2 + r() * 0.7) * (SMALL[name] ?? 1), r() * 6.3, this.dye(name))
     }
     for (let x = x0 + 0.4 + r() * 1.5; x < x1 - 0.3; x += 2.2 + r() * 2.6) {
-      this.put(r() < 0.5 ? 'vine_a' : 'vine_b', x, top - 0.03, FRONT + 0.1, 1 + r() * 0.35, 0)
+      const name = style.vines[Math.floor(r() * style.vines.length)]
+      if (name === 'icicles') { if (!s.ice) this.put(name, x, top - 0.27, FRONT + 0.05, 0.8 + r() * 0.4) }
+      else this.put(name, x, top - 0.03, FRONT + 0.1, 1 + r() * 0.35, 0, this.dye(name))
     }
     for (let x = x0 + 0.3 + r() * 2; x < x1 - 0.3; x += 1.8 + r() * 2.4) {
-      this.put('grass', x, top - 0.01, BACK + 0.7 + r() * 0.5, 0.9 + r() * 0.5, r() * 6.3)
+      const name = style.tufts[Math.floor(r() * style.tufts.length)]
+      this.put(name, x, top - 0.02, BACK + 0.7 + r() * 0.5, (0.9 + r() * 0.5) * (SMALL[name] ?? 1), r() * 6.3, this.dye(name))
     }
     // Rocks in the surf at the foot of the wall, with foam round them and along the wall.
     for (let x = x0 - 0.3 + r() * 2; x < x1 + 0.3; x += 2.4 + r() * 3) {
@@ -345,6 +382,75 @@ export class Coast {
       this.foam(this.foamRing, x, z, 2.3 * k, 2.0 * k)
     }
     this.foam(this.foamEdge, s.x + s.w / 2, FRONT + 0.62, s.w + 0.5, 1.3)
+  }
+
+  /** Clear ice over the caps, with icicles along the front. */
+  private glaze(s: Solid): void {
+    const r = this.r
+    const top = s.y + s.h
+    const depth = FRONT + 0.16 - (BACK - 0.02)
+    let x = s.x - 0.08
+    for (const w of split(s.w + 0.16, 1.4, 2.7, r)) {
+      const [name, own] = w > 2 ? ['ice_b', 2.4] as const : ['ice_a', 1.6] as const
+      this.put(name, x + w / 2, top + 0.012, FRONT + 0.16 - depth / 2, [(w + 0.02) / own, 0.9, depth])
+      x += w
+    }
+    for (let ix = s.x + 0.4; ix < s.x + s.w - 0.3; ix += 0.95) this.put('icicles', ix, top - 0.15, FRONT + 0.12, [1, 0.6 + r() * 0.6, 1])
+  }
+
+  /** The world's own shade on plants and wood. */
+  private dye(name: string): Color | undefined {
+    const { leaf, wood } = this.style
+    if (/^(leaves|vine|grass|fern|palm)/.test(name)) return new Color(...leaf)
+    if (/^(barrel|post|plank|beam|brace)/.test(name)) return new Color(...wood)
+    return undefined
+  }
+
+  private torch(x: number, y: number, z: number): void {
+    this.put('torch', x, y - 0.02, z, 1, this.r() * 6.3)
+    const flame = new Sprite(new SpriteMaterial({ map: glowTexture(), depthWrite: false, transparent: true, color: '#ffb35a' }))
+    flame.position.set(x, y + 1.85, z + 0.05)
+    this.scene.add(flame)
+    this.flames.push(flame)
+    if (this.lit) this.lamps.push(new Vector3(x, y + 1.95, z))
+  }
+
+  /** The big thing on a long quay: an arch, a windmill, a palm, a fir, what is left of a ship. */
+  private landmark(x: number, y: number): void {
+    const { landmarks } = this.style
+    const name = landmarks[this.landmarks++ % landmarks.length]
+    const r = this.r
+    if (name === 'arch') { this.archway(x, y); return }
+    const z = BACK + 0.55
+    if (name === 'mill') {
+      this.put(name, x, y - 0.02, BACK + 0.35)
+      const sails = this.kit.get('mill_sails')
+      if (sails) {
+        const g = new Group()
+        const m = new Mesh(sails.geometry, this.plain)
+        m.applyMatrix4(sails.matrix)
+        m.castShadow = true
+        g.add(m)
+        g.position.set(x, y + 2.73, BACK + 1.36)
+        g.rotation.z = r() * 6
+        this.scene.add(g)
+        this.spinners.push(g)
+      }
+    } else if (name === 'palm') {
+      const side = r() < 0.5 ? -1 : 1
+      this.put(name, x, y - 0.02, z - 0.2, 1 + r() * 0.2, side > 0 ? 0.3 : Math.PI - 0.3, this.dye(name))
+      this.put(name, x - side * 0.9, y - 0.02, z - 0.35, 0.72 + r() * 0.15, side > 0 ? Math.PI - 0.5 : 0.5, this.dye(name))
+      this.put('fern', x + side * 0.7, y - 0.02, z + 0.1, 1.1, r() * 6, this.dye('fern'))
+    } else if (name === 'pine_a') {
+      this.put(name, x, y - 0.02, z - 0.25, 1.15 + r() * 0.25, r() * 6)
+      this.put('pine_b', x - 1.25, y - 0.02, z - 0.1, 1 + r() * 0.2, r() * 6)
+      this.put(name, x + 1.3, y - 0.02, z - 0.3, 0.85 + r() * 0.2, r() * 6)
+      this.put('snow_a', x + 0.5, y - 0.03, z + 0.3, 1.1, r())
+    } else {
+      this.put(name, x, y - 0.02, z - 0.15, name === 'mast' ? 0.95 : 0.9, name === 'ribs' ? (r() - 0.5) * 0.3 : (r() - 0.5) * 0.5)
+      if (name === 'ribs') this.put('coral', x + 1.6, y - 0.02, z + 0.4, 1, r() * 6)
+    }
+    if (this.lit) this.lamp(x + 1.9, y, BACK + 0.5)
   }
 
   /** Thin grey posts behind a rotten plank. */
@@ -413,7 +519,8 @@ export class Coast {
     const top = s.y + s.h
     const n = Math.max(2, Math.round(s.w / 0.37))
     const bw = s.w / n
-    const wood = () => { const b = 0.88 + r() * 0.2; return new Color(b, b * 0.98, b * 0.95) }
+    const [wr, wg, wb] = this.style.wood
+    const wood = () => { const b = 0.88 + r() * 0.2; return new Color(b * wr, b * 0.98 * wg, b * 0.95 * wb) }
     for (let i = 0; i < n; i++) {
       this.put('plank', s.x + bw * (i + 0.5), top - 0.06, -0.1 + (r() - 0.5) * 0.07, [(bw - 0.012) / 0.36, 1, 1], (r() - 0.5) * 0.03, wood())
     }
@@ -465,9 +572,9 @@ export class Coast {
     this.lamps.push(new Vector3(x, y + 2.3, z))
     const side = r() < 0.5 ? -1 : 1
     for (const [dx, dy, k] of [[1.75, 2.2, 1.05], [1.45, 2.95, 1.2], [0.75, 3.4, 1.05], [1.95, 1.45, 0.8], [0.05, 3.55, 0.75]] as const) {
-      this.put('blossom', x + side * dx, y + dy, z + 0.3 + r() * 0.15, k, r() * 6.3)
+      if (this.style.pots) this.put('blossom', x + side * dx, y + dy, z + 0.3 + r() * 0.15, k, r() * 6.3)
     }
-    this.put('leaves_a', x - side * 1.95, y - 0.02, z + 0.5, 1.4, r() * 6.3)
+    if (this.style.plants.includes('leaves_a')) this.put('leaves_a', x - side * 1.95, y - 0.02, z + 0.5, 1.4, r() * 6.3)
   }
 
   /** Something afloat that rides the swell. */
@@ -502,7 +609,7 @@ export class Coast {
         items.forEach((it, i) => { mesh.setMatrixAt(i, it.m); mesh.setColorAt(i, it.c) })
         mesh.computeBoundingSphere()
         // Wall blocks and small leaves throw no shadow anyone would miss.
-        mesh.castShadow = name === 'blossom' || (mat !== this.leaf && !/^(stone|rock)/.test(name))
+        mesh.castShadow = name === 'blossom' || name === 'palm' || (mat !== this.leaf && !/^(stone|rock|snow|ice)/.test(name))
         mesh.receiveShadow = true
         this.scene.add(mesh)
       }
@@ -517,6 +624,8 @@ export class Coast {
     }
     this.foamEdge.uniforms.uTime.value = time
     this.foamRing.uniforms.uTime.value = time
+    this.spinners.forEach((g, i) => { g.rotation.z = -time * 0.55 + i })
+    this.flames.forEach((s, i) => { const k = 0.72 + 0.1 * Math.sin(time * 11 + i * 2) + 0.06 * Math.sin(time * 23 + i); s.scale.set(k, k * 1.35, 1) })
     for (const f of this.floaters) {
       f.g.position.y = f.y + Math.sin(time * 1.3 + f.phase) * 0.05
       f.g.rotation.z = Math.sin(time * 0.9 + f.phase) * f.roll

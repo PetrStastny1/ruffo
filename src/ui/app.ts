@@ -203,6 +203,7 @@ export class App {
           else if (e.type === 'crate') { sound.crate(); this.world.actors.smash(e.index) }
           else if (e.type === 'hurt') { sound.hurt(); this.world.mood('hurt'); this.updateHud() }
           else if (e.type === 'drum') { sound.drum(); this.world.drum(e.index); this.world.mood('shock', 0.5) }
+          else if (e.type === 'vent') { sound.vent(); this.world.mood('shock', 0.6) }
           else if (e.type === 'crack') { sound.crack(); this.world.mood('focus', 0.5) }
           else if (e.type === 'rot') { sound.rot(); this.world.drop(e.index) }
           else if (e.type === 'gameover') { this.updateHud(); this.gameOver() }
@@ -279,9 +280,11 @@ export class App {
     if (index >= openLevels(this.save, levels.map((l) => l.id)) && !new URLSearchParams(location.search).has('level')) return
     // Straight from one level into the next is the natural break.
     if (this.playing && this.platform.adsEnabled) await this.platform.midgame(this.adHooks)
+    const run = startRun(levels[index])
+    // The old level stays on the screen, with its own run, until the new one stands (its backdrop may have to load first).
+    await this.world.build(run)
     this.index = index
-    this.run = startRun(levels[index])
-    await this.world.build(this.run)
+    this.run = run
     this.screens.clear()
     this.playing = true
     this.showHud(true)
@@ -308,8 +311,8 @@ export class App {
     this.playing = false
     this.paused = false
     this.showHud(false)
-    this.run = this.world.homeRun
     this.screens.title()
     await this.world.goHome(this.screens.statueStage)
+    this.run = this.world.homeRun
   }
 }

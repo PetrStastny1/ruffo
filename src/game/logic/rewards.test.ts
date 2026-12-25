@@ -54,8 +54,8 @@ test('the shop: sorted by price, unique ids, something in every slot, the first 
 })
 
 test('the statue grows with the stars and is finished only with all of them', () => {
-  assert.deepEqual(statue(0, 10), { stage: 0, next: 3 })
-  assert.equal(statue(3, 10).stage, 1)
+  assert.deepEqual(statue(0, 100), { stage: 0, next: 6 }, 'the first piece comes after two or three levels')
+  assert.equal(statue(6, 100).stage, 1)
   assert.equal(statue(29, 10).stage, STATUE_STEPS.length - 1)
   assert.deepEqual(statue(30, 10), { stage: STATUE_STEPS.length, next: null })
   let last = 0

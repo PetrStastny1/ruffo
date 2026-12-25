@@ -1,0 +1,111 @@
+// The five worlds and what every level is made of. Levels 1–10 are written by hand (levels.ts); the others are recipes:
+// a list of small situations from generate.ts, in order, with '|' where a flag stands. Names are in the texts (name_<id>).
+
+export const WORLDS = ['coast', 'isles', 'volcano', 'fjord', 'wreck'] as const
+export type WorldId = (typeof WORLDS)[number]
+export const PER_WORLD = 20
+
+export const worldOf = (levelId: string): WorldId => WORLDS.find((w) => levelId.startsWith(`${w}-`)) ?? 'coast'
+
+/** Situations per level. The first ten of the coast are not here. */
+export const RECIPES: Record<string, string> = {
+  // The coast: everything met so far, now mixed.
+  'coast-11': 'crab crate | stairs crate run crab',
+  'coast-12': 'raft crab ferry | urchin raft crab',
+  'coast-13': 'drum crab drumGap | drum run drumGap',
+  'coast-14': 'urchin stairs down | urchin rotUp urchinCrab',
+  'coast-15': 'gull stairs gull | crab gull down',
+  'coast-16': 'rot crab rotUp | down rot rotRaft',
+  'coast-17': 'lift gull down | raft lift urchin',
+  'coast-18': 'crabs crate crab | crabs down urchinCrab',
+  'coast-19': 'roof crate rot | drum roof ferry',
+  'coast-20': 'crabs lift gull | drumGap run ferry | rotUp crab',
+
+  // White Islands: wind that carries, holds back or lifts.
+  'isles-1': 'run tail crab | tail run tail',
+  'isles-2': 'float crab down | float run crate',
+  'isles-3': 'head crab head | urchin head run',
+  'isles-4': 'stairs float down | crab stairs float',
+  'isles-5': 'tail crate float | gull down tail',
+  'isles-6': 'tail gull tail | gull tail crab',
+  'isles-7': 'roof urchin head | crabs roof tail',
+  'isles-8': 'floats run float | crab floats down',
+  'isles-9': 'stairs rotUp crab | down stairs gull',
+  'isles-10': 'run tail roof | float run down',
+  'isles-11': 'tail head tail | urchin head crab',
+  'isles-12': 'raft head raft | crate float rot',
+  'isles-13': 'urchin tail urchinCrab | head urchin tail',
+  'isles-14': 'lift float down | lift gull floats',
+  'isles-15': 'drum tail crab | drumGap float gull',
+  'isles-16': 'gustRot crab head | rot tail gustRot',
+  'isles-17': 'floats gull down | tail urchinCrab floats',
+  'isles-18': 'ferry head crabs | float ferry tail',
+  'isles-19': 'head gustRot float | tail gull head | urchin tail',
+  'isles-20': 'floats crabs gustRot | drumGap head lift | floats gull tail',
+
+  // The Smoking Mountain: geysers, on time or not at all.
+  'volcano-1': 'run vent crab | vent run down',
+  'volcano-2': 'vents crab vent | vents run crate',
+  'volcano-3': 'ventWall crab run | ventWall urchin down',
+  'volcano-4': 'stairs vent gull | down crabs vents',
+  'volcano-5': 'ventGap run vent | crab ventGap down',
+  'volcano-6': 'urchin ventWall crate | stairs ventWall crab',
+  'volcano-7': 'vents urchinCrab ventGap | down vents rot',
+  'volcano-8': 'rot ventWall rotUp | vent rot crabs',
+  'volcano-9': 'roof vents gull | raft vent roof',
+  'volcano-10': 'run vents roof | crate vent run',
+  'volcano-11': 'ventWall vent down | stairs ventGap ventWall',
+  'volcano-12': 'ventGap gull ventGap | urchin vents down',
+  'volcano-13': 'raft vents crab | ferry vent urchin',
+  'volcano-14': 'vents ventWall rot | crabs ventGap ventWall',
+  'volcano-15': 'drum vent gull | down drumGap vents',
+  'volcano-16': 'ventWall urchin ventWall | lift vent crabs',
+  'volcano-17': 'ventGap rotUp vent | gull down ventGap',
+  'volcano-18': 'crabs vents urchinCrab | ventWall ferry vent',
+  'volcano-19': 'ventGap ventWall gull | vents rotRaft vent | down urchin',
+  'volcano-20': 'vents ventGap crabs | ventWall drumGap ventGap | lift ventWall gull',
+
+  // The Cold Fjord: ice underfoot.
+  'fjord-1': 'ice run ice | crab ice run',
+  'fjord-2': 'iceSteps crab ice | iceSteps down run',
+  'fjord-3': 'iceCrab crate ice | roof iceCrab run',
+  'fjord-4': 'iceUrchin ice crab | iceUrchin stairs down',
+  'fjord-5': 'ice rot iceCrab | rotUp ice down',
+  'fjord-6': 'stairs iceSteps gull | iceUrchin down ice',
+  'fjord-7': 'iceCrab crabs iceCrab | ice iceCrab urchin',
+  'fjord-8': 'iceSteps head ice | tail iceSteps crab',
+  'fjord-9': 'lift ice gull | iceSteps lift iceUrchin',
+  'fjord-10': 'run ice roof | iceSteps crate run',
+  'fjord-11': 'iceUrchin iceSteps iceCrab | ice urchinCrab iceUrchin',
+  'fjord-12': 'gull iceSteps gull | iceUrchin rot ice',
+  'fjord-13': 'raft ice ferry | iceCrab raft iceUrchin',
+  'fjord-14': 'ice drumGap iceSteps | drum iceCrab drumGap',
+  'fjord-15': 'floats ice gull | iceSteps float iceCrab',
+  'fjord-16': 'rot iceSteps rotRaft | iceUrchin rotUp ice',
+  'fjord-17': 'iceUrchin iceCrab iceSteps | ice iceUrchin tail',
+  'fjord-18': 'crabs iceUrchin lift | iceSteps gustRot ice',
+  'fjord-19': 'iceSteps head iceUrchin | gustRot iceCrab iceSteps | gull ice',
+  'fjord-20': 'iceUrchin drumGap iceSteps | lift iceCrab floats | iceSteps iceUrchin gull',
+
+  // Shipwreck Cove: swinging anchors, and everything else once more.
+  'wreck-1': 'run anchor crab | anchor run crate',
+  'wreck-2': 'anchor stairs down | anchorGap crab anchor',
+  'wreck-3': 'urchin anchor rot | crabs anchor down',
+  'wreck-4': 'anchors run anchor | crab anchors stairs',
+  'wreck-5': 'anchorGap gull anchor | raft anchorGap urchin',
+  'wreck-6': 'anchors rotUp crab | anchorGap anchors down',
+  'wreck-7': 'roof anchorCrab lift | crate anchorCrab gull',
+  'wreck-8': 'ferry anchor head | tail anchors crab',
+  'wreck-9': 'vent anchor ventWall | anchorCrab vents down',
+  'wreck-10': 'run anchor roof | drum run anchorGap',
+  'wreck-11': 'stairs anchorGap float | anchors stairs gull',
+  'wreck-12': 'anchorCrab anchorGap urchinCrab | rot anchors rotUp',
+  'wreck-13': 'drumGap anchors tail | anchorGap drum anchorCrab',
+  'wreck-14': 'rotRaft anchor gull | anchorCrab ferry anchors',
+  'wreck-15': 'floats anchorGap head | anchors gustRot anchorCrab',
+  'wreck-16': 'ventGap anchorGap lift | gull anchors ventWall',
+  'wreck-17': 'anchors head anchorGap | urchinCrab tail anchorCrab',
+  'wreck-18': 'crabs anchorCrab rotUp | anchorGap ventGap anchors',
+  'wreck-19': 'anchors floats anchorCrab | ventWall anchorGap gustRot | urchin anchors',
+  'wreck-20': 'anchorCrab ventGap anchors | drumGap anchorGap floats | rotRaft gull anchors',
+}

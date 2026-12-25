@@ -89,6 +89,14 @@ h2, p { margin: 0; }
 .foot .name::first-letter, .goal-text::first-letter { text-transform: uppercase; }
 .hint { color: var(--ivory-dim); font-size: 17px; }
 
+/* A world's banner: its own backdrop under the name. */
+.world { grid-column: 1 / -1; display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; min-height: 74px; box-sizing: border-box; padding: 8px 12px; border-radius: var(--r-m); background-size: cover; background-position: 50% 60%; text-align: left; }
+.world:not(:first-child) { margin-top: 8px; }
+.world b { font-weight: 800; font-size: 22px; line-height: 1; }
+.world b, .world > span { color: #fff; -webkit-text-stroke: 4px #20365f; paint-order: stroke fill; }
+.world > span { display: flex; align-items: center; gap: 4px; font-weight: 800; font-size: 16px; }
+.world.ahead { filter: grayscale(0.85) brightness(0.62); }
+
 /* ---------- cards ---------- */
 .shade { position: absolute; inset: 0; background: rgba(12, 18, 38, 0.5); display: grid; place-items: center; z-index: 3; padding: calc(8px + var(--safe-t)) calc(8px + var(--safe-r)) calc(8px + var(--safe-b)) calc(8px + var(--safe-l)); box-sizing: border-box; }
 .card { position: relative; display: flex; flex-direction: column; gap: 12px; width: min(100%, 380px); max-height: 100%; overflow-y: auto; touch-action: pan-y; background: var(--sea); border: 3px solid rgba(255, 244, 223, 0.9); border-radius: var(--r-l); box-shadow: 0 6px 0 rgba(20, 32, 61, 0.55); padding: 16px 18px 20px; text-align: center; box-sizing: border-box; animation: card 0.28s var(--pop); }

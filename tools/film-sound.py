@@ -52,10 +52,27 @@ def sounds(kind):
         'bonk': lambda: [(0, faster(S['stomp'], vary) * 0.9)],
         'crate': lambda: [(0, faster(S['clack0'], 0.7)), (0.05, faster(S['clack1'], 0.9) * 0.8)],
         'drum': lambda: [(0, tone(150, 420, 0.22, 'triangle', 0.3)), (0.05, tone(260, 520, 0.18, 'sine', 0.16))],
+        'vent': lambda: [(0, steam())],
         'crack': lambda: [(0, faster(S['clack1'], 1.35) * 0.55)],
         'rot': lambda: [(0, faster(S['clack0'], 0.8) * 0.7)],
         'goal': lambda: [(0, S['laugh'] * 0.9)],
     }.get(kind, lambda: [])()
+
+
+def steam(dur=0.7, vol=0.22):
+    """The geyser: noise through a band that slides up, as in src/audio.ts."""
+    n = int(dur * RATE)
+    t = np.arange(n) / RATE
+    noise = np.random.default_rng(3).uniform(-1, 1, n)
+    f = 500 * (2600 / 500) ** np.minimum(1, t / (dur * 0.5))
+    low = band = 0.0
+    out = np.zeros(n)
+    for i in range(n):
+        k = 2 * np.sin(np.pi * f[i] / RATE)
+        low += k * band
+        band += k * (noise[i] - low - band / 0.8)
+        out[i] = band
+    return out / max(1e-6, np.abs(out).max()) * vol * np.minimum(1, t / 0.06) * np.exp(-4.5 * t / dur)
 
 
 def mix(info, music_from):

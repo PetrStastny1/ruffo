@@ -36,18 +36,38 @@ export const TUNING = {
   /** A rotten plank holds this long once stepped on, then is gone for a while. */
   rotHold: 0.55,
   rotBack: 3,
+  /** Ice: hard to get going, harder to stop. */
+  iceAccel: 17,
+  iceFriction: 6,
+  /** Wind carries whoever is in the air; on the ground Ruffo leans against it and moves this share. */
+  windGround: 0.35,
+  /** How fast a rising wind or a geyser takes hold (m/s²), and how fast a geyser throws. */
+  windGrip: 100,
+  ventSpeed: 12.5,
+  ventWidth: 1.2,
+  /** The share of its period in which a geyser blows. */
+  ventBlow: 0.42,
+  anchorSize: 0.9,
 }
 
 export interface Box { x: number; y: number; w: number; h: number }
+/** A solid block; `ice` makes its top slippery. */
+export interface Solid extends Box { ice?: boolean }
 export interface Shell { x: number; y: number }
 /** A raft or a hanging deck that glides between (x, y) and (x + dx, y + dy) and back; y is its top. Solid from above only. */
 export interface Raft { x: number; y: number; w: number; dx: number; dy: number; period: number; phase?: number }
 /** A rotten plank with its top at y: it cracks under Ruffo, falls, and is back later. Solid from above only. */
 export interface Rotten { x: number; y: number; w: number }
+/** A stream of air: `push` carries sideways (m/s), `lift` upwards to that speed. */
+export interface Wind extends Box { push?: number; lift?: number }
+/** A geyser with its mouth at the left edge x and height y: it blows h high for part of every period. */
+export interface Vent { x: number; y: number; h: number; period: number; phase?: number }
+/** An anchor swinging on a chain from (x, y), `arc` radians to either side. */
+export interface Anchor { x: number; y: number; len: number; arc: number; period: number; phase?: number }
 export interface Level {
   id: string
   /** Solid blocks, x/y is the bottom-left corner, y up. */
-  solids: Box[]
+  solids: Solid[]
   shells: Shell[]
   start: { x: number; y: number }
   /** Checkpoints along x; falling in the water puts Ruffo back on the last one passed. */
@@ -63,6 +83,9 @@ export interface Level {
   drums?: { x: number; y: number }[]
   /** Sea urchins standing at x: touching one hurts, and neither feet nor bill can do anything about it. */
   urchins?: { x: number; y: number }[]
+  winds?: Wind[]
+  vents?: Vent[]
+  anchors?: Anchor[]
   /** Below this height Ruffo is in the sea. */
   waterY: number
   length: number
@@ -103,11 +126,13 @@ export interface Ruffo {
   hurt: number
   /** Index of the raft Ruffo stands on, or -1. */
   riding: number
+  /** Standing on ice. */
+  slip: boolean
 }
 
 export type Event = { type: 'jump' } | { type: 'flap' } | { type: 'land'; speed: number } | { type: 'shell'; index: number } | { type: 'splash' } | { type: 'goal' }
   | { type: 'peck' } | { type: 'stomp'; index: number } | { type: 'bonk'; index: number } | { type: 'crate'; index: number } | { type: 'hurt' } | { type: 'gameover' }
-  | { type: 'drum'; index: number } | { type: 'crack'; index: number } | { type: 'rot'; index: number }
+  | { type: 'vent'; index: number } | { type: 'drum'; index: number } | { type: 'crack'; index: number } | { type: 'rot'; index: number }
 
 export interface Run {
   level: Level
@@ -130,7 +155,7 @@ export function startRun(level: Level): Run {
     level,
     ruffo: {
       x: level.start.x, y: level.start.y, vx: 0, vy: 0, onGround: false, facing: 1, coyote: 0, buffer: 0, flapped: false, held: false, rising: false,
-      peck: 0, peckCool: 0, peckHeld: false, hearts: TUNING.hearts, hurt: 0, riding: -1,
+      peck: 0, peckCool: 0, peckHeld: false, hearts: TUNING.hearts, hurt: 0, riding: -1, slip: false,
     },
     taken: level.shells.map(() => false),
     checkpoint: -1,
@@ -157,6 +182,15 @@ export function raftAt(p: Raft, tick: number): { x: number; y: number } {
   return { x: p.x + p.dx * k, y: p.y + p.dy * k }
 }
 
+/** How far a geyser is in its period, 0–1: it blows below TUNING.ventBlow. */
+export const ventAt = (v: Vent, tick: number): number => { const k = tick * DT / v.period + (v.phase ?? 0); return k - Math.floor(k) }
+export const ventBox = (v: Vent): Box => ({ x: v.x, y: v.y, w: TUNING.ventWidth, h: v.h })
+/** The middle of an anchor at a given tick, and its angle. */
+export function anchorAt(a: Anchor, tick: number): { x: number; y: number; angle: number } {
+  const angle = a.arc * Math.sin((tick * DT / a.period + (a.phase ?? 0)) * Math.PI * 2)
+  return { x: a.x + Math.sin(angle) * a.len, y: a.y - Math.cos(angle) * a.len, angle }
+}
+
 /** Is a rotten plank still up? */
 export const plankUp = (run: Run, index: number): boolean => run.wear[index] < TUNING.rotHold
 export const drumBox = (d: { x: number; y: number }): Box => ({ x: d.x, y: d.y, w: 1, h: 0.5 })
@@ -171,12 +205,17 @@ function body(r: Ruffo): Box {
   return { x: r.x - TUNING.width / 2, y: r.y, w: TUNING.width, h: TUNING.height }
 }
 
+/** Could the thing from x to x + w touch Ruffo this tick? Most of a level is far away, and this is asked very often. */
+const near = (r: Ruffo, x: number, w: number): boolean => x < r.x + 2.6 && x + w > r.x - 2.6
+const NONE: never[] = []
+
 const approach = (v: number, target: number, step: number) => (v < target ? Math.min(target, v + step) : Math.max(target, v - step))
 
 /** A hit takes a heart and throws Ruffo away from what hurt him. */
 function hit(r: Ruffo, fromX: number, events: Event[]): void {
   r.hearts--
   r.hurt = TUNING.hurtTime
+  r.slip = false
   r.vx = (r.x < fromX ? -1 : 1) * TUNING.knockback
   r.vy = 7
   r.onGround = false
@@ -186,7 +225,7 @@ function hit(r: Ruffo, fromX: number, events: Event[]): void {
 
 function toCheckpoint(run: Run): void {
   const at = run.checkpoint >= 0 ? run.level.checkpoints[run.checkpoint] : run.level.start
-  Object.assign(run.ruffo, { x: at.x, y: at.y, vx: 0, vy: 0, onGround: false, flapped: false, rising: false, peck: 0, hurt: TUNING.hurtTime, riding: -1 })
+  Object.assign(run.ruffo, { x: at.x, y: at.y, vx: 0, vy: 0, onGround: false, flapped: false, rising: false, peck: 0, hurt: TUNING.hurtTime, riding: -1, slip: false })
 }
 
 /** One tick. Returns what happened, for sound and effects. */
@@ -199,29 +238,31 @@ export function step(run: Run, input: Input): Event[] {
   run.ticks++
 
   // Rafts move first and carry Ruffo along, unless a wall is in the way.
-  const rafts = L.rafts ?? []
-  const was = rafts.map((p) => raftAt(p, run.ticks - 1))
-  const now = rafts.map((p) => raftAt(p, run.ticks))
+  const rafts = L.rafts ?? NONE
   if (r.riding >= 0) {
-    const i = r.riding
-    r.y = now[i].y
+    const p = rafts[r.riding]
+    const was = raftAt(p, run.ticks - 1), now = raftAt(p, run.ticks)
+    r.y = now.y
     const x = r.x
-    r.x += now[i].x - was[i].x
-    if (L.solids.some((s) => overlaps(body(r), s))) r.x = x
+    r.x += now.x - was.x
+    const b = body(r)
+    if (L.solids.some((s) => overlaps(b, s))) r.x = x
   }
   // Rotten planks go on falling and growing back.
-  run.wear.forEach((w, i) => {
-    if (w === 0) return
+  for (let i = 0; i < run.wear.length; i++) {
+    const w = run.wear[i]
+    if (w === 0) continue
     const next = w + DT
     if (w < TUNING.rotHold && next >= TUNING.rotHold) events.push({ type: 'rot', index: i })
     run.wear[i] = next >= TUNING.rotHold + TUNING.rotBack ? 0 : next
-  })
+  }
 
   // Run.
   const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0)
   if (dir) r.facing = dir as 1 | -1
-  const accel = r.onGround ? TUNING.groundAccel : TUNING.airAccel
-  r.vx = dir ? approach(r.vx, dir * TUNING.runSpeed, accel * DT) : approach(r.vx, 0, (r.onGround ? TUNING.groundFriction : TUNING.airAccel * 0.5) * DT)
+  const ice = r.onGround && r.slip
+  const accel = ice ? TUNING.iceAccel : r.onGround ? TUNING.groundAccel : TUNING.airAccel
+  r.vx = dir ? approach(r.vx, dir * TUNING.runSpeed, accel * DT) : approach(r.vx, 0, (ice ? TUNING.iceFriction : r.onGround ? TUNING.groundFriction : TUNING.airAccel * 0.5) * DT)
 
   // Jump: buffered press, coyote time after leaving a ledge, one flap in the air.
   const pressed = input.jump && !r.held
@@ -250,6 +291,25 @@ export function step(run: Run, input: Input): Event[] {
 
   r.vy = Math.max(-TUNING.fallMax, r.vy - TUNING.gravity * DT)
 
+  // Wind and geysers: sideways a drift on top of his own speed, upwards a push up to the speed of the stream.
+  let drift = 0
+  const rise = (to: number) => {
+    if (r.vy < to) r.vy = Math.min(to, r.vy + (TUNING.windGrip + TUNING.gravity) * DT)
+    r.flapped = false
+    r.rising = false
+  }
+  for (const w of L.winds ?? NONE) {
+    if (!near(r, w.x, w.w) || !overlaps(body(r), w)) continue
+    drift += (w.push ?? 0) * (r.onGround ? TUNING.windGround : 1)
+    if (w.lift) rise(w.lift)
+  }
+  const vents = L.vents ?? NONE
+  for (let i = 0; i < vents.length; i++) {
+    const v = vents[i]
+    if (!near(r, v.x, TUNING.ventWidth) || ventAt(v, run.ticks) >= TUNING.ventBlow) continue
+    if (overlaps(body(r), ventBox(v))) { if (r.vy < 1) events.push({ type: 'vent', index: i }); rise(TUNING.ventSpeed) }
+  }
+
   // The bill: a press starts a lunge in the facing direction.
   const peckPressed = !!input.peck && !r.peckHeld
   r.peckHeld = !!input.peck
@@ -266,13 +326,16 @@ export function step(run: Run, input: Input): Event[] {
   }
 
   // Move along x, then y, pushing out of solids (and crates still standing).
-  const solids = run.crates.some((c) => !c.broken) ? [...L.solids, ...run.crates.filter((c) => !c.broken).map(crateBox)] : L.solids
-  r.x += r.vx * DT
+  const solids: Solid[] = []
+  for (const s of L.solids) if (near(r, s.x, s.w)) solids.push(s)
+  for (const c of run.crates) if (!c.broken && near(r, c.x, 1)) solids.push(crateBox(c))
+  const move = r.vx + drift
+  r.x += move * DT
   for (const s of solids) {
     const b = body(r)
     if (!overlaps(b, s)) continue
-    if (r.vx > 0) r.x = s.x - TUNING.width / 2
-    else if (r.vx < 0) r.x = s.x + s.w + TUNING.width / 2
+    if (move > 0) r.x = s.x - TUNING.width / 2
+    else if (move < 0) r.x = s.x + s.w + TUNING.width / 2
     r.vx = 0
   }
   r.x = Math.max(TUNING.width / 2, r.x)
@@ -281,12 +344,14 @@ export function step(run: Run, input: Input): Event[] {
   r.y += r.vy * DT
   const wasGround = r.onGround
   r.onGround = false
+  r.slip = false
   for (const s of solids) {
     const b = body(r)
     if (!overlaps(b, s)) continue
     if (r.vy <= 0) {
       r.y = s.y + s.h
       r.onGround = true
+      r.slip = !!s.ice
     } else {
       r.y = s.y - TUNING.height
     }
@@ -297,21 +362,28 @@ export function step(run: Run, input: Input): Event[] {
   if (r.vy <= 0 && !r.onGround) {
     const over = (x: number, w: number) => r.x + TUNING.width / 2 > x && r.x - TUNING.width / 2 < x + w
     const land = (top: number) => { r.y = top; r.vy = 0; r.onGround = true }
-    rafts.forEach((p, i) => {
-      if (r.onGround || !over(now[i].x, p.w)) return
-      if (feet >= Math.min(was[i].y, now[i].y) - 0.02 && r.y <= now[i].y) { land(now[i].y); r.riding = i }
-    })
-    ;(L.rotten ?? []).forEach((p, i) => {
-      if (r.onGround || !plankUp(run, i) || !over(p.x, p.w)) return
+    for (let i = 0; i < rafts.length && !r.onGround; i++) {
+      const p = rafts[i]
+      if (!near(r, p.x, p.w + p.dx)) continue
+      const now = raftAt(p, run.ticks)
+      if (!over(now.x, p.w)) continue
+      if (feet >= Math.min(raftAt(p, run.ticks - 1).y, now.y) - 0.02 && r.y <= now.y) { land(now.y); r.riding = i }
+    }
+    const rotten = L.rotten ?? NONE
+    for (let i = 0; i < rotten.length && !r.onGround; i++) {
+      const p = rotten[i]
+      if (!over(p.x, p.w) || !plankUp(run, i)) continue
       if (feet >= p.y - 0.02 && r.y <= p.y) {
         land(p.y)
         if (run.wear[i] === 0) { run.wear[i] = DT; events.push({ type: 'crack', index: i }) }
       }
-    })
+    }
   }
   // A sail drum throws up whoever steps or falls on it.
-  for (const [i, d] of (L.drums ?? []).entries()) {
-    if (falling > 0 || !overlaps(body(r), drumBox(d))) continue
+  const drums = L.drums ?? NONE
+  for (let i = 0; i < drums.length; i++) {
+    const d = drums[i]
+    if (falling > 0 || !near(r, d.x, 1) || !overlaps(body(r), drumBox(d))) continue
     r.y = d.y + 0.5
     r.vy = TUNING.drumSpeed
     r.onGround = false
@@ -341,14 +413,16 @@ export function step(run: Run, input: Input): Event[] {
   // Enemies move, then meet Ruffo: from above is a stomp, anything else hurts (unless blinking).
   r.hurt = Math.max(0, r.hurt - DT)
   const me = body(r)
-  run.enemies.forEach((e, i) => {
-    if (!e.alive) return
+  for (let i = 0; i < run.enemies.length; i++) {
+    const e = run.enemies[i]
+    if (!e.alive) continue
     const speed = e.kind === 'crab' ? TUNING.crabSpeed : TUNING.gullSpeed
     e.x += e.dir * speed * DT
     if (e.x > e.x1) { e.x = e.x1; e.dir = -1 } else if (e.x < e.x0) { e.x = e.x0; e.dir = 1 }
     if (e.kind === 'gull') { e.phase += DT; e.y = e.baseY + Math.sin(e.phase * 2.2) * 0.45 }
+    if (!near(r, e.x - 0.6, 1.2)) continue
     const box = enemyBox(e)
-    if (!overlaps(me, box)) return
+    if (!overlaps(me, box)) continue
     const fromAbove = r.vy < 0 && r.y > box.y + box.h * 0.45
     if (fromAbove) {
       e.alive = false
@@ -358,21 +432,28 @@ export function step(run: Run, input: Input): Event[] {
     } else if (r.hurt === 0) {
       hit(r, e.x, events)
     }
-  })
-  for (const u of L.urchins ?? []) if (r.hurt === 0 && overlaps(me, urchinBox(u))) hit(r, u.x, events)
+  }
+  for (const u of L.urchins ?? NONE) if (r.hurt === 0 && near(r, u.x - 0.4, 0.8) && overlaps(me, urchinBox(u))) hit(r, u.x, events)
+  for (const a of L.anchors ?? NONE) {
+    if (!near(r, a.x - a.len, a.len * 2)) continue
+    const at = anchorAt(a, run.ticks)
+    const s = TUNING.anchorSize
+    if (r.hurt === 0 && overlaps(me, { x: at.x - s / 2, y: at.y - s / 2, w: s, h: s })) hit(r, at.x, events)
+  }
 
   // Checkpoints.
   for (let i = run.checkpoint + 1; i < L.checkpoints.length; i++) if (r.x >= L.checkpoints[i].x) run.checkpoint = i
 
   // Shells.
   const b = body(r)
-  L.shells.forEach((s, i) => {
-    if (run.taken[i] || shellHidden(run, i)) return
+  for (let i = 0; i < L.shells.length; i++) {
+    const s = L.shells[i]
+    if (run.taken[i] || !near(r, s.x - 0.35, 0.7) || shellHidden(run, i)) continue
     if (overlaps(b, { x: s.x - 0.35, y: s.y - 0.35, w: 0.7, h: 0.7 })) {
       run.taken[i] = true
       events.push({ type: 'shell', index: i })
     }
-  })
+  }
 
   // The sea costs a heart and sends Ruffo back to the last checkpoint; the last heart lost ends the level.
   const inSea = r.y + TUNING.height * 0.5 < L.waterY
