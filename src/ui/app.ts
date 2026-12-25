@@ -20,6 +20,7 @@ export class App {
   private keys = new Set<string>()
   private touch = { left: false, right: false, jump: false }
   private acc = 0
+  private prev = { x: 0, y: 0 }
   private last = 0
   private paused = false
   private started = false
@@ -70,9 +71,15 @@ export class App {
     const mk = (cls: string, label: string, key: keyof typeof this.touch) => {
       const b = el('button', `tbtn ${cls}`, label)
       b.setAttribute('aria-label', key)
-      const on = (v: boolean) => (e: Event) => { e.preventDefault(); this.touch[key] = v; if (v) this.begin() }
-      b.addEventListener('pointerdown', on(true))
-      for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, on(false))
+      // Pointer capture keeps the button held while the thumb slides a little off it.
+      b.addEventListener('pointerdown', (e) => {
+        e.preventDefault()
+        b.setPointerCapture(e.pointerId)
+        this.touch[key] = true
+        this.begin()
+      })
+      for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, (e) => { e.preventDefault(); this.touch[key] = false })
+      b.addEventListener('contextmenu', (e) => e.preventDefault())
       return b
     }
     const left = el('div', 'pad-left')
@@ -107,6 +114,8 @@ export class App {
       this.acc += dt
       while (this.acc >= DT) {
         this.acc -= DT
+        this.prev.x = this.run.ruffo.x
+        this.prev.y = this.run.ruffo.y
         this.readInput()
         for (const e of step(this.run, this.input)) {
           if (e.type === 'jump') sound.jump()
@@ -118,7 +127,12 @@ export class App {
         }
       }
     }
-    this.world.frame(this.run, this.paused ? 0 : dt)
+    // Blend between the last two ticks; a jump of more than 2 (a splash back to a checkpoint) is not blended.
+    const r = this.run.ruffo
+    const a = this.started && !this.paused && !this.run.done ? this.acc / DT : 1
+    const far = Math.abs(r.x - this.prev.x) > 2 || Math.abs(r.y - this.prev.y) > 2
+    const at = far ? r : { x: this.prev.x + (r.x - this.prev.x) * a, y: this.prev.y + (r.y - this.prev.y) * a }
+    this.world.frame(this.run, this.paused ? 0 : dt, at)
     requestAnimationFrame((n) => this.loop(n))
   }
 
@@ -150,6 +164,7 @@ export class App {
     this.closeCard()
     this.paused = false
     this.run = startRun(levels[0])
+    this.prev = { x: this.run.ruffo.x, y: this.run.ruffo.y }
     this.world.reset()
     this.updateHud()
     this.platform.gameplayStart()

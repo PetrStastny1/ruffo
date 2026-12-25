@@ -77,3 +77,15 @@ for (const level of levels) {
     assert.equal(result.done, true)
   })
 }
+
+for (const level of levels) {
+  test(`${level.id} can be finished with plain jumps only (the flap is a help, never a must)`, () => {
+    const flap = TUNING.flapSpeed
+    TUNING.flapSpeed = 0
+    try {
+      assert.equal(solve(startRun(level)).done, true)
+    } finally {
+      TUNING.flapSpeed = flap
+    }
+  })
+}

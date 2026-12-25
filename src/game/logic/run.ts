@@ -116,7 +116,7 @@ export function step(run: Run, input: Input): Event[] {
     r.onGround = false
     r.rising = true
     events.push({ type: 'jump' })
-  } else if (pressed && !r.onGround && !r.flapped) {
+  } else if (pressed && !r.onGround && !r.flapped && TUNING.flapSpeed > 0) {
     r.vy = TUNING.flapSpeed
     r.flapped = true
     r.buffer = 0

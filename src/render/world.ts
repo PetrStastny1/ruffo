@@ -242,7 +242,8 @@ export class World {
 
   /** A floating wooden platform: the Meshy pier scaled to the box, planks on top. */
   private addPier(s: Box, pier: Prop): void {
-    const h = 1.1
+    // Short legs, so Ruffo walking underneath does not pass through them.
+    const h = 0.7
     const p = place(pier, s.w, h, 1.6)
     p.position.set(s.x + s.w / 2, s.y + s.h - h, -0.1)
     this.scene.add(p)
@@ -390,11 +391,12 @@ export class World {
   flap(): void { this.flapT = 0.35 }
   land(speed: number): void { this.squash = Math.min(0.35, speed / 40) }
 
-  frame(run: Run, dt: number): void {
+  /** Draw one frame. `at` is Ruffo's position blended between the last two rule ticks, so motion stays smooth on any screen rate. */
+  frame(run: Run, dt: number, at: { x: number; y: number } = run.ruffo): void {
     this.time += dt
     this.sea.uniforms.uTime.value = this.time
     const r = run.ruffo
-    this.ruffo.position.set(r.x, r.y, 0)
+    this.ruffo.position.set(at.x, at.y, 0)
     if (this.model) this.model.scale.x = 1
     this.ruffo.rotation.y = r.facing > 0 ? 0 : Math.PI
     // Squash on landing, stretch while rising, a wobble for the flap (stand-in and model alike).
@@ -407,7 +409,7 @@ export class World {
       this.play('idle')
       // Turn to the camera and hop: Big beak. Bigger ego.
       this.ruffo.rotation.y = -Math.PI / 2 + Math.sin(this.time * 2) * 0.3
-      this.ruffo.position.y = r.y + Math.abs(Math.sin(this.time * 6)) * 0.35
+      this.ruffo.position.y = at.y + Math.abs(Math.sin(this.time * 6)) * 0.35
     } else if (!r.onGround) this.play(r.vy > 0 ? 'jump' : 'fall')
     else if (Math.abs(r.vx) > 0.5) this.play('run')
     else this.play('idle')
@@ -431,9 +433,11 @@ export class World {
     const portrait = this.camera.aspect < 1
     const lead = portrait ? 0.8 : 2.4
     this.lead += (r.facing * lead - this.lead) * Math.min(1, dt * 2)
-    this.camX += (r.x + this.lead + r.vx * 0.15 - this.camX) * Math.min(1, dt * 7)
-    const targetY = Math.max(3, r.y + 1.8)
-    this.camY += (targetY - this.camY) * Math.min(1, dt * 4)
+    this.camX += (at.x + this.lead + r.vx * 0.15 - this.camX) * Math.min(1, dt * 7)
+    // Falling: the camera drops ahead of Ruffo so the landing (or the sea) is in view.
+    const falling = !r.onGround && r.vy < 0
+    const targetY = Math.max(2.2, at.y + 1.8 + (falling ? r.vy * 0.2 : 0))
+    this.camY += (targetY - this.camY) * Math.min(1, dt * (falling ? 9 : 4))
     const dist = portrait ? 14 : 10.5
     this.camera.position.set(this.camX, this.camY + 0.9, dist)
     this.camera.lookAt(this.camX, this.camY + 0.4, 0)

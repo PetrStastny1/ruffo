@@ -11,7 +11,7 @@ body { font-family: var(--font); color: var(--ivory); user-select: none; -webkit
 .btn.wide { display: block; width: 100%; margin-top: 10px; }
 .pad { position: absolute; left: 0; right: 0; bottom: calc(14px + var(--safe-b)); display: flex; justify-content: space-between; padding: 0 16px; pointer-events: none; }
 .pad-left { display: flex; gap: 14px; }
-.tbtn { pointer-events: auto; width: 78px; height: 78px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.7); background: rgba(29,24,43,0.35); color: #fff; font-size: 30px; font-weight: 900; touch-action: none; }
+.tbtn { pointer-events: auto; width: 78px; height: 78px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.7); background: rgba(29,24,43,0.35); color: #fff; font-size: 30px; font-weight: 900; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .tbtn.jump { width: 92px; height: 92px; background: rgba(242,184,75,0.75); color: var(--ink); }
 @media (hover: hover) and (pointer: fine) { .pad { display: none; } }
 .shade { position: absolute; inset: 0; background: rgba(8,5,14,0.5); display: grid; place-items: center; }

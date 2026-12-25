@@ -15,11 +15,12 @@ function clone(run: Run): Run {
   return { ...run, ruffo: { ...run.ruffo }, taken: [...run.taken] }
 }
 
-export interface BotResult { done: boolean; ticks: number; inputs: Input[] }
+export interface BotResult { done: boolean; ticks: number; inputs: Input[]; furthest?: number }
 
 export function solve(start: Run, maxTicks = 60 * 120, beam = 40): BotResult {
   type Node = { run: Run; inputs: Input[] }
   let nodes: Node[] = [{ run: clone(start), inputs: [] }]
+  let furthest = start.ruffo.x
   for (let t = 0; t < maxTicks; t += CHUNK) {
     const next: Node[] = []
     for (const n of nodes) {
@@ -38,6 +39,7 @@ export function solve(start: Run, maxTicks = 60 * 120, beam = 40): BotResult {
         if (!failed) next.push({ run, inputs })
       }
     }
+    for (const n of next) furthest = Math.max(furthest, n.run.ruffo.x)
     if (!next.length) break
     // Keep the furthest, preferring standing on ground; drop near-duplicates.
     next.sort((a, b) => b.run.ruffo.x - a.run.ruffo.x + (b.run.ruffo.onGround ? 0.3 : 0) - (a.run.ruffo.onGround ? 0.3 : 0))
@@ -52,5 +54,5 @@ export function solve(start: Run, maxTicks = 60 * 120, beam = 40): BotResult {
       if (nodes.length >= beam) break
     }
   }
-  return { done: false, ticks: 0, inputs: [] }
+  return { done: false, ticks: 0, inputs: [], furthest }
 }
