@@ -1,5 +1,5 @@
 import {
-  ACESFilmicToneMapping, AmbientLight, Box3, PMREMGenerator, MeshBasicMaterial, TextureLoader, AnimationAction, AnimationClip, AnimationMixer, BoxGeometry, CanvasTexture, Color, ConeGeometry,
+  ACESFilmicToneMapping, AmbientLight, Box3, Vector3, PMREMGenerator, MeshBasicMaterial, TextureLoader, AnimationAction, AnimationClip, AnimationMixer, BoxGeometry, CanvasTexture, Color, ConeGeometry,
   CylinderGeometry, DirectionalLight, DoubleSide, Fog, Group, HemisphereLight, LoopOnce, Mesh, MeshStandardMaterial, Object3D,
   PerspectiveCamera, PlaneGeometry, RepeatWrapping, Scene, ShaderMaterial, SphereGeometry, SRGBColorSpace, TorusGeometry, WebGLRenderer,
 } from 'three'
@@ -62,6 +62,7 @@ export class World {
   private time = 0
   private camX = 0
   private camY = 3
+  private lead = 0
   private squash = 0
   private flapT = 0
 
@@ -104,7 +105,7 @@ export class World {
     const wood = new MeshStandardMaterial({ color: '#9a6a3c', roughness: 0.85 })
     for (const s of run.level.solids) {
       const thin = s.h <= 0.6
-      if (!thin && props.block) this.addQuay(s, props.block, props.pot)
+      if (!thin && props.block) this.addQuay(s, props.block, props.pot, run.level.goal.x)
       else if (thin && props.pier) this.addPier(s, props.pier)
       else this.addSolid(s, stone, grass, wood)
     }
@@ -131,19 +132,87 @@ export class World {
       this.scene.add(g)
       this.shells.push(g)
     }
-    // Goal: a flag on a post.
-    const goal = new Group()
-    const post = new Mesh(new CylinderGeometry(0.07, 0.07, 3.2), wood)
-    post.position.y = 1.6
-    const flag = new Mesh(new PlaneGeometry(1.2, 0.75), new MeshStandardMaterial({ color: '#ff6b4a', side: DoubleSide }))
-    flag.position.set(0.62, 2.75, 0)
-    goal.add(post, flag)
-    goal.position.set(run.level.goal.x + 0.5, run.level.goal.y, -0.4)
-    this.scene.add(goal)
+    this.buildGoal(run.level.goal.x, run.level.goal.y, wood, props.shell)
+  }
+
+  /** The finish: a bunting arch with a life ring, and behind it Ruffo's trophy, a giant golden shell on a pedestal. */
+  private buildGoal(x: number, y: number, wood: MeshStandardMaterial, shell?: Prop): void {
+    const g = new Group()
+    for (const dx of [-1.3, 1.3]) {
+      const post = new Mesh(new CylinderGeometry(0.13, 0.16, 3.8, 10), wood)
+      post.position.set(dx, 1.9, 0.2)
+      post.castShadow = true
+      g.add(post)
+    }
+    // Bunting: a sagging rope with little triangle flags.
+    const colours = ['#ff6b4a', '#ffd23f', '#3ec1c9', '#ffffff']
+    for (let i = 0; i <= 10; i++) {
+      const t = i / 10
+      const fx = -1.3 + 2.6 * t
+      const fy = 3.6 - Math.sin(Math.PI * t) * 0.45
+      const flag = new Mesh(new ConeGeometry(0.14, 0.32, 3), new MeshStandardMaterial({ color: colours[i % 4], side: DoubleSide }))
+      flag.rotation.z = Math.PI
+      flag.position.set(fx, fy - 0.16, 0.2)
+      g.add(flag)
+    }
+    // A red and white life ring hanging in the middle.
+    for (let k = 0; k < 4; k++) {
+      const seg = new Mesh(new TorusGeometry(0.42, 0.13, 10, 16, Math.PI / 2), new MeshStandardMaterial({ color: k % 2 ? '#ffffff' : '#e8402a', roughness: 0.5 }))
+      seg.rotation.z = (k * Math.PI) / 2
+      seg.position.set(0, 2.75, 0.25)
+      g.add(seg)
+    }
+    // The trophy.
+    const pedestal = new Mesh(new CylinderGeometry(0.75, 0.9, 1.0, 20), new MeshStandardMaterial({ color: '#d4ae74', roughness: 0.85 }))
+    pedestal.position.set(3, 0.5, -0.6)
+    pedestal.castShadow = pedestal.receiveShadow = true
+    const trim = new Mesh(new TorusGeometry(0.77, 0.06, 8, 32), new MeshStandardMaterial({ color: '#f2b84b', metalness: 0.7, roughness: 0.3 }))
+    trim.rotation.x = Math.PI / 2
+    trim.position.set(3, 1.0, -0.6)
+    g.add(pedestal, trim)
+    const trophy = new Group()
+    if (shell) {
+      const m = place(shell, 1.5, 1.5 * shell.size.y / shell.size.x, 1.5 * shell.size.z / shell.size.x)
+      m.traverse((o) => {
+        const mat = (o as Mesh).material as MeshStandardMaterial | undefined
+        if (mat && 'emissive' in mat) { mat.emissive.set('#c07800'); mat.emissiveIntensity = 0.5; mat.metalness = 0.6; mat.roughness = 0.3 }
+      })
+      trophy.add(m)
+    }
+    trophy.position.set(3, 1.1, -0.6)
+    g.add(trophy)
+    this.trophy = trophy
+    g.position.set(x + 0.5, y, -0.3)
+    this.scene.add(g)
+  }
+
+  private trophy: Group | null = null
+  private confetti: { m: Mesh; v: Vector3; spin: Vector3 }[] = []
+  private celebrated = false
+
+  /** Confetti over the finish and a happy hop. */
+  celebrate(run: Run): void {
+    if (this.celebrated) return
+    this.celebrated = true
+    const colours = ['#ff6b4a', '#ffd23f', '#3ec1c9', '#ffffff', '#b06cff']
+    const geo = new PlaneGeometry(0.14, 0.22)
+    for (let i = 0; i < 140; i++) {
+      const m = new Mesh(geo, new MeshBasicMaterial({ color: colours[i % colours.length], side: DoubleSide }))
+      m.position.set(run.ruffo.x + (Math.sin(i * 12.9) * 3), run.ruffo.y + 4 + (i % 7) * 0.3, Math.cos(i * 7.3) * 1.5)
+      this.scene.add(m)
+      this.confetti.push({ m, v: new Vector3(Math.sin(i * 3.1) * 2, 2 + (i % 5), Math.cos(i * 5.7)), spin: new Vector3(i % 3, (i * 7) % 5, 1) })
+    }
+  }
+
+  /** Back to the start after a win: confetti cleared. */
+  reset(): void {
+    for (const c of this.confetti) this.scene.remove(c.m)
+    this.confetti = []
+    this.celebrated = false
   }
 
   /** A stone quay: Meshy grass-topped blocks in a row along the top, a darker stone wall down into the sea. */
-  private addQuay(s: Box, block: Prop, pot?: Prop): void {
+  private addQuay(s: Box, block: Prop, pot?: Prop, goalX = Infinity): void {
     const n = Math.max(1, Math.round(s.w / 2.2))
     const tw = s.w / n
     const bh = Math.min(1.5, s.h + 0.2)
@@ -163,6 +232,7 @@ export class World {
     // A flower pot on the back of long quays.
     if (pot && s.w >= 6) {
       for (let x = s.x + 2.2; x < s.x + s.w - 1.5; x += 7.5) {
+        if (x > goalX - 3 && x < goalX + 6) continue
         const p = place(pot, 1.1, 1.1 * pot.size.y / pot.size.x, 1.1 * pot.size.z / pot.size.x)
         p.position.set(x, s.y + s.h, -1.1)
         this.scene.add(p)
@@ -216,7 +286,7 @@ export class World {
 
   private backdrop: Mesh | null = null
   /** Backdrop plane: distance from the camera, size, and where its horizon row sits (share of height from the top). */
-  private static BACK = { dist: 80, h: 64, horizon: 0.82, parallax: 0.15 }
+  private static BACK = { dist: 80, h: 92, horizon: 0.82, parallax: 0.08 }
 
   private loadBackdrop(): void {
     new TextureLoader().load(`${import.meta.env.BASE_URL}backdrop-coast.webp`, (tex) => {
@@ -333,7 +403,12 @@ export class World {
     const stretch = r.onGround ? 1 - this.squash : 1 + Math.min(0.12, Math.abs(r.vy) / 120)
     this.ruffo.scale.set(1 / Math.sqrt(stretch), stretch, 1)
     this.ruffo.rotation.z = r.onGround ? -r.vx / TUNING.runSpeed * 0.08 * r.facing : (this.flapT > 0 ? Math.sin(this.time * 60) * 0.12 : 0)
-    if (!r.onGround) this.play(r.vy > 0 ? 'jump' : 'fall')
+    if (run.done) {
+      this.play('idle')
+      // Turn to the camera and hop: Big beak. Bigger ego.
+      this.ruffo.rotation.y = -Math.PI / 2 + Math.sin(this.time * 2) * 0.3
+      this.ruffo.position.y = r.y + Math.abs(Math.sin(this.time * 6)) * 0.35
+    } else if (!r.onGround) this.play(r.vy > 0 ? 'jump' : 'fall')
     else if (Math.abs(r.vx) > 0.5) this.play('run')
     else this.play('idle')
     this.mixer?.update(dt)
@@ -343,12 +418,22 @@ export class World {
       s.rotation.y = Math.sin(this.time * 2.4 + i) * 0.6
       s.position.y = run.level.shells[i].y + Math.sin(this.time * 3 + i) * 0.08
     })
+    if (this.trophy) { this.trophy.rotation.y = this.time * 1.2; this.trophy.position.y = 1.15 + Math.sin(this.time * 2) * 0.08 }
+    for (const c of this.confetti) {
+      c.v.y = Math.max(-1.6, c.v.y - 6 * dt)
+      c.v.x *= 1 - dt * 0.8
+      c.m.position.addScaledVector(c.v, dt)
+      c.m.rotation.x += c.spin.x * dt * 3
+      c.m.rotation.y += c.spin.y * dt * 3
+      c.m.position.x += Math.sin(this.time * 3 + c.spin.y) * dt * 0.5
+    }
     // Camera: follows with a lead in the running direction; rises only when Ruffo climbs.
     const portrait = this.camera.aspect < 1
     const lead = portrait ? 0.8 : 2.4
-    this.camX += (r.x + r.facing * lead - this.camX) * Math.min(1, dt * 3)
+    this.lead += (r.facing * lead - this.lead) * Math.min(1, dt * 2)
+    this.camX += (r.x + this.lead + r.vx * 0.15 - this.camX) * Math.min(1, dt * 7)
     const targetY = Math.max(3, r.y + 1.8)
-    this.camY += (targetY - this.camY) * Math.min(1, dt * 2)
+    this.camY += (targetY - this.camY) * Math.min(1, dt * 4)
     const dist = portrait ? 14 : 10.5
     this.camera.position.set(this.camX, this.camY + 0.9, dist)
     this.camera.lookAt(this.camX, this.camY + 0.4, 0)

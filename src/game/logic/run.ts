@@ -10,11 +10,11 @@ export const TUNING = {
   groundFriction: 48,
   gravity: 42,
   fallMax: 22,
-  jumpSpeed: 14.2,
+  jumpSpeed: 15.6,
   /** Letting go of jump early cuts the rise to this share: short taps make short hops. */
   jumpCut: 0.45,
   /** A second jump in the air: the useless wings flap madly once. */
-  flapSpeed: 11.5,
+  flapSpeed: 12.8,
   coyote: 0.1,
   buffer: 0.12,
   width: 0.8,
@@ -185,6 +185,7 @@ export function step(run: Run, input: Input): Event[] {
   // The goal: the flag on the far pier.
   if (r.x >= L.goal.x && r.onGround) {
     run.done = true
+    r.vx = 0
     events.push({ type: 'goal' })
   }
   return events

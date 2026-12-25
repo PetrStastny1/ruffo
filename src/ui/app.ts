@@ -114,7 +114,7 @@ export class App {
           else if (e.type === 'land') { if (e.speed > 6) { sound.land(); this.world.land(e.speed) } }
           else if (e.type === 'shell') { sound.shell(); this.updateHud() }
           else if (e.type === 'splash') sound.splash()
-          else if (e.type === 'goal') this.win()
+          else if (e.type === 'goal') { this.world.celebrate(this.run); this.win() }
         }
       }
     }
@@ -142,13 +142,15 @@ export class App {
     sound.win()
     this.platform.gameplayStop()
     const s = stars(this.run)
-    this.showCard(`${'★'.repeat(s)}${'☆'.repeat(3 - s)}`, [['Play again', () => this.restart()]], `Shells ${shellsTaken(this.run)} / ${this.run.level.shells.length} · splashes ${this.run.splashes}`)
+    // Let the confetti and the trophy have their moment first.
+    setTimeout(() => this.showCard(`${'★'.repeat(s)}${'☆'.repeat(3 - s)}`, [['Play again', () => this.restart()]], `Shells ${shellsTaken(this.run)} / ${this.run.level.shells.length} · splashes ${this.run.splashes}`), 1800)
   }
 
   private restart(): void {
     this.closeCard()
     this.paused = false
     this.run = startRun(levels[0])
+    this.world.reset()
     this.updateHud()
     this.platform.gameplayStart()
   }
