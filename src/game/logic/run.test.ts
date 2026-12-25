@@ -51,12 +51,13 @@ test('coyote time lets a jump start just after the edge', () => {
   assert.ok(ev.some((e) => e.type === 'jump'))
 })
 
-test('the sea puts Ruffo back and counts a splash; shells and the goal give stars', () => {
+test('the sea costs a heart and puts Ruffo back; shells and the goal give stars', () => {
   const run = startRun(flat)
   let splashed = false
   for (let i = 0; i < 400 && !splashed; i++) splashed = step(run, right).some((e) => e.type === 'splash')
   assert.ok(splashed)
   assert.equal(run.ruffo.x, flat.start.x)
+  assert.equal(run.ruffo.hearts, TUNING.hearts - 1, 'the sea took a heart')
   assert.equal(run.taken[0], true, 'the shell on the way was taken')
   run.ruffo.x = 19.9; run.ruffo.y = 1
   for (let i = 0; i < 5; i++) step(run, right)
@@ -102,7 +103,7 @@ test('landing on a crab knocks it out and bounces Ruffo', () => {
   assert.ok(run.ruffo.vy > 0)
 })
 
-test('walking into a crab costs a heart and knocks Ruffo back; three hits send him to the checkpoint', () => {
+test('walking into a crab costs a heart and knocks Ruffo back; the last heart ends the level', () => {
   const run = startRun(arena({ enemies: [{ kind: 'crab', x0: 6, x1: 6, y: 1 }] }))
   let hurt = false
   for (let i = 0; i < 200 && !hurt; i++) hurt = step(run, right).some((e) => e.type === 'hurt')
@@ -111,10 +112,23 @@ test('walking into a crab costs a heart and knocks Ruffo back; three hits send h
   assert.ok(run.ruffo.vx < 0)
   run.ruffo.hearts = 1; run.ruffo.hurt = 0
   let out = false
-  for (let i = 0; i < 400 && !out; i++) out = step(run, right).some((e) => e.type === 'knockout')
+  for (let i = 0; i < 400 && !out; i++) out = step(run, right).some((e) => e.type === 'gameover')
   assert.ok(out)
-  assert.equal(run.ruffo.hearts, TUNING.hearts)
-  assert.equal(run.splashes, 1)
+  assert.equal(run.over, true)
+  assert.equal(run.ruffo.hearts, 0)
+  const x = run.ruffo.x
+  for (let i = 0; i < 120; i++) assert.deepEqual(step(run, right), [], 'no events after the level is over')
+  assert.ok(Math.abs(run.ruffo.x - x) < 1.5 && run.ruffo.onGround, 'Ruffo only drops to the ground')
+})
+
+test('falling into the sea with the last heart ends the level too; hearts never refill', () => {
+  const run = startRun(flat)
+  run.ruffo.hearts = 1
+  let ev: ReturnType<typeof step> = []
+  for (let i = 0; i < 400 && !run.over; i++) ev = step(run, right)
+  assert.equal(run.over, true)
+  assert.ok(ev.some((e) => e.type === 'splash') && ev.some((e) => e.type === 'gameover'))
+  assert.equal(run.ruffo.hearts, 0)
 })
 
 test('the bill knocks out a crab ahead and breaks a crate, freeing its shell', () => {

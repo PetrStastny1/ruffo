@@ -89,7 +89,7 @@ export interface Ruffo {
 }
 
 export type Event = { type: 'jump' } | { type: 'flap' } | { type: 'land'; speed: number } | { type: 'shell'; index: number } | { type: 'splash' } | { type: 'goal' }
-  | { type: 'peck' } | { type: 'stomp'; index: number } | { type: 'bonk'; index: number } | { type: 'crate'; index: number } | { type: 'hurt' } | { type: 'knockout' }
+  | { type: 'peck' } | { type: 'stomp'; index: number } | { type: 'bonk'; index: number } | { type: 'crate'; index: number } | { type: 'hurt' } | { type: 'gameover' }
 
 export interface Run {
   level: Level
@@ -99,6 +99,8 @@ export interface Run {
   splashes: number
   ticks: number
   done: boolean
+  /** All hearts gone: the level is over and starts again from the beginning. */
+  over: boolean
   enemies: Enemy[]
   crates: Crate[]
 }
@@ -115,6 +117,7 @@ export function startRun(level: Level): Run {
     splashes: 0,
     ticks: 0,
     done: false,
+    over: false,
     enemies: (level.enemies ?? []).map((e, i) => ({ kind: e.kind, x: (e.x0 + e.x1) / 2, y: e.y, dir: i % 2 ? -1 : 1, alive: true, x0: e.x0, x1: e.x1, baseY: e.y, phase: i * 1.7 })),
     crates: (level.crates ?? []).map((c) => ({ x: c.x, y: c.y, broken: false, shell: c.shell })),
   }
@@ -144,6 +147,7 @@ export function step(run: Run, input: Input): Event[] {
   if (run.done) return events
   const r = run.ruffo
   const L = run.level
+  if (run.over) { settle(run); return events }
   run.ticks++
 
   // Run.
@@ -276,13 +280,22 @@ export function step(run: Run, input: Input): Event[] {
     }
   })
 
-  // The sea, or the last heart lost: back to the last checkpoint with full hearts.
+  // The sea costs a heart and sends Ruffo back to the last checkpoint; the last heart lost ends the level.
   const inSea = r.y + TUNING.height * 0.5 < L.waterY
-  if (inSea || r.hearts <= 0) {
+  if (inSea) {
     run.splashes++
-    const at = run.checkpoint >= 0 ? L.checkpoints[run.checkpoint] : L.start
-    Object.assign(r, { x: at.x, y: at.y, vx: 0, vy: 0, onGround: false, flapped: false, rising: false, peck: 0, hearts: TUNING.hearts, hurt: 0 })
-    events.push({ type: inSea ? 'splash' : 'knockout' })
+    r.hearts--
+    events.push({ type: 'splash' })
+    if (r.hearts > 0) {
+      const at = run.checkpoint >= 0 ? L.checkpoints[run.checkpoint] : L.start
+      Object.assign(r, { x: at.x, y: at.y, vx: 0, vy: 0, onGround: false, flapped: false, rising: false, peck: 0, hurt: TUNING.hurtTime })
+    }
+  }
+  if (r.hearts <= 0) {
+    r.hearts = 0
+    run.over = true
+    events.push({ type: 'gameover' })
+    return events
   }
 
   // The goal: the flag on the far pier.
@@ -294,12 +307,28 @@ export function step(run: Run, input: Input): Event[] {
   return events
 }
 
+/** After the last heart: Ruffo only drops to the ground (or sinks), no input, no enemies. */
+function settle(run: Run): void {
+  const r = run.ruffo
+  r.vx = approach(r.vx, 0, TUNING.groundFriction * DT)
+  r.vy = Math.max(-TUNING.fallMax, r.vy - TUNING.gravity * DT)
+  if (r.y < run.level.waterY - 3) { r.vx = r.vy = 0; return }
+  r.x += r.vx * DT
+  r.y += r.vy * DT
+  r.onGround = false
+  for (const s of run.level.solids) {
+    if (!overlaps(body(r), s)) continue
+    if (r.vy <= 0 && r.y > s.y + s.h - 0.6) { r.y = s.y + s.h; r.onGround = true; r.vy = 0 } else { r.x -= r.vx * DT; r.vx = 0 }
+  }
+  r.hurt = 0
+}
+
 /** Shells taken, out of all. */
 export function shellsTaken(run: Run): number {
   return run.taken.filter(Boolean).length
 }
 
-/** 1–3 stars: finishing gives one; all shells and never sent back (sea or lost hearts) give the rest. */
+/** 1–3 stars: finishing gives one; all shells and never falling into the sea give the rest. */
 export function stars(run: Run): number {
   if (!run.done) return 0
   return 1 + (shellsTaken(run) === run.level.shells.length ? 1 : 0) + (run.splashes === 0 ? 1 : 0)

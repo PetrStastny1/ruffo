@@ -34,7 +34,7 @@ export function solve(start: Run, maxTicks = 60 * 120, beam = 40): BotResult {
           const inp = i === CHUNK - 1 && (p.jump || p.peck) ? { ...p, jump: false, peck: false } : p
           inputs.push(inp)
           const ev = step(run, inp)
-          if (ev.some((e) => e.type === 'splash' || e.type === 'hurt' || e.type === 'knockout')) { failed = true; break }
+          if (ev.some((e) => e.type === 'splash' || e.type === 'hurt' || e.type === 'gameover')) { failed = true; break }
           if (run.done) return { done: true, ticks: run.ticks, inputs }
         }
         if (!failed) next.push({ run, inputs })

@@ -9,6 +9,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { TUNING, type Box, type Run } from '../game/logic/run.ts'
 import { loadProps, place, type Prop } from './props.ts'
 import { Actors } from './actors.ts'
+import { Face, type Mood } from './face.ts'
 
 // The coast in three.js: sand-stone quays with grass tops, wooden posts, the sea, distant islands and a lighthouse.
 // Reads the run, never changes it.
@@ -67,6 +68,10 @@ export class World {
   private lead = 0
   private squash = 0
   private flapT = 0
+  private face: Face | null = null
+  private idleT = 0
+  /** Called when Ruffo has been left standing around long enough to grumble. */
+  onGrumble: () => void = () => {}
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
@@ -214,6 +219,8 @@ export class World {
     for (const c of this.confetti) this.scene.remove(c.m)
     this.confetti = []
     this.celebrated = false
+    this.face?.clear()
+    this.idleT = 0
   }
 
   /** A stone quay: Meshy grass-topped blocks in a row along the top, a darker stone wall down into the sea. */
@@ -356,6 +363,9 @@ export class World {
       turn.rotation.y = Math.PI / 2
       this.model = turn
       this.ruffo.add(turn)
+      let head: Object3D | undefined
+      m.traverse((o) => { if ((o as { isBone?: boolean }).isBone && /head$/i.test(o.name)) head = o })
+      if (head) this.face = new Face(head)
       if (gltf.animations.length) {
         this.mixer = new AnimationMixer(m)
         for (const clip of gltf.animations) this.actions.set(clip.name.toLowerCase(), this.mixer.clipAction(clip as AnimationClip))
@@ -394,6 +404,8 @@ export class World {
   }
 
   flap(): void { this.flapT = 0.35 }
+  /** Ruffo pulls a face (see face.ts). */
+  mood(m: Mood, seconds = 0.9): void { this.face?.set(m, seconds) }
   land(speed: number): void { this.squash = Math.min(0.35, speed / 40) }
 
   /** Draw one frame. `at` is Ruffo's position blended between the last two rule ticks, so motion stays smooth on any screen rate. */
@@ -419,6 +431,13 @@ export class World {
     else if (Math.abs(r.vx) > 0.5) this.play('run')
     else this.play('idle')
     this.mixer?.update(dt)
+    // Left standing around, Ruffo loses his patience: a temper, a grumble, a stamp.
+    if (r.onGround && Math.abs(r.vx) < 0.1 && !run.done && !run.over && dt > 0) {
+      this.idleT += dt
+      if (this.idleT > 6) { this.idleT = 0; this.mood('angry', 1.8); this.onGrumble() }
+    } else this.idleT = 0
+    this.face?.rest(run.done ? 'laugh' : run.over ? 'dizzy' : 'grumpy')
+    this.face?.update(dt)
     // Shells spin; taken ones vanish.
     this.actors.frame(run, dt)
     // Blink while hurt; lean into the peck.

@@ -38,6 +38,7 @@ export class App {
     this.world = new World(canvas)
     this.run = startRun(levels[0])
     void this.world.build(this.run)
+    this.world.onGrumble = () => sound.grumble()
     void this.world.loadRuffo(`${import.meta.env.BASE_URL}models/ruffo.glb`)
 
     this.hud = el('div', 'hud')
@@ -66,7 +67,7 @@ export class App {
       sound.setHidden(document.hidden)
       if (document.hidden && !this.paused && !this.run.done) this.togglePause()
     })
-    ;(window as unknown as { ruffo: unknown }).ruffo = import.meta.env.DEV ? { run: () => this.run, input: this.input } : undefined
+    ;(window as unknown as { ruffo: unknown }).ruffo = import.meta.env.DEV ? { run: () => this.run, input: this.input, world: this.world } : undefined
     requestAnimationFrame((t) => this.loop(t))
   }
 
@@ -117,7 +118,7 @@ export class App {
   private loop(t: number): void {
     const dt = Math.min(0.1, (t - (this.last || t)) / 1000)
     this.last = t
-    if (!this.paused && this.started && !this.run.done) {
+    if (!this.paused && this.started && !this.run.done && !this.run.over) {
       this.acc += dt
       while (this.acc >= DT) {
         this.acc -= DT
@@ -128,21 +129,21 @@ export class App {
           if (e.type === 'jump') sound.jump()
           else if (e.type === 'flap') { sound.flap(); this.world.flap() }
           else if (e.type === 'land') { if (e.speed > 6) { sound.land(); this.world.land(e.speed) } }
-          else if (e.type === 'shell') { sound.shell(); this.updateHud() }
-          else if (e.type === 'splash') sound.splash()
-          else if (e.type === 'peck') sound.peck()
-          else if (e.type === 'stomp') { sound.stomp(); this.world.actors.knockout(e.index, 'stomp', this.run.ruffo.facing) }
+          else if (e.type === 'shell') { sound.shell(); this.world.mood('pleased'); this.updateHud() }
+          else if (e.type === 'splash') { sound.splash(); this.world.mood('shock'); this.updateHud() }
+          else if (e.type === 'peck') { sound.peck(); this.world.mood('focus') }
+          else if (e.type === 'stomp') { sound.stomp(); this.world.mood('smug'); this.world.actors.knockout(e.index, 'stomp', this.run.ruffo.facing) }
           else if (e.type === 'bonk') { sound.stomp(); this.world.actors.knockout(e.index, 'bonk', this.run.ruffo.facing) }
           else if (e.type === 'crate') { sound.crate(); this.world.actors.smash(e.index) }
-          else if (e.type === 'hurt') { sound.hurt(); this.updateHud() }
-          else if (e.type === 'knockout') { sound.splash(); this.world.actors.reset(this.run); this.updateHud() }
+          else if (e.type === 'hurt') { sound.hurt(); this.world.mood('hurt'); this.updateHud() }
+          else if (e.type === 'gameover') { this.updateHud(); this.gameOver() }
           else if (e.type === 'goal') { this.world.celebrate(this.run); this.win() }
         }
       }
     }
     // Blend between the last two ticks; a jump of more than 2 (a splash back to a checkpoint) is not blended.
     const r = this.run.ruffo
-    const a = this.started && !this.paused && !this.run.done ? this.acc / DT : 1
+    const a = this.started && !this.paused && !this.run.done && !this.run.over ? this.acc / DT : 1
     const far = Math.abs(r.x - this.prev.x) > 2 || Math.abs(r.y - this.prev.y) > 2
     const at = far ? r : { x: this.prev.x + (r.x - this.prev.x) * a, y: this.prev.y + (r.y - this.prev.y) * a }
     this.world.frame(this.run, this.paused ? 0 : dt, at)
@@ -155,7 +156,7 @@ export class App {
   }
 
   private togglePause(): void {
-    if (this.run.done) return
+    if (this.run.done || this.run.over) return
     this.paused = !this.paused
     if (this.paused) {
       this.platform.gameplayStop()
@@ -171,7 +172,14 @@ export class App {
     this.platform.gameplayStop()
     const s = stars(this.run)
     // Let the confetti and the trophy have their moment first.
-    setTimeout(() => this.showCard(`${'★'.repeat(s)}${'☆'.repeat(3 - s)}`, [['Play again', () => this.restart()]], `Shells ${shellsTaken(this.run)} / ${this.run.level.shells.length} · splashes ${this.run.splashes}`), 1800)
+    setTimeout(() => this.showCard(`${'★'.repeat(s)}${'☆'.repeat(3 - s)}`, [['Play again', () => this.restart()]], `Shells ${shellsTaken(this.run)} / ${this.run.level.shells.length} · falls ${this.run.splashes}`), 1800)
+  }
+
+  /** All hearts gone: Ruffo sulks, then the level starts again from the beginning. */
+  private gameOver(): void {
+    this.platform.gameplayStop()
+    this.world.mood('dizzy', 99)
+    setTimeout(() => this.showCard('Out of hearts', [['Try again', () => this.restart()]], `Shells ${shellsTaken(this.run)} / ${this.run.level.shells.length}`), 1300)
   }
 
   private restart(): void {
