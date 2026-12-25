@@ -1,11 +1,13 @@
 import {
-  ACESFilmicToneMapping, AmbientLight, Box3, AnimationAction, AnimationClip, AnimationMixer, BoxGeometry, CanvasTexture, Color, ConeGeometry,
+  ACESFilmicToneMapping, AmbientLight, Box3, PMREMGenerator, MeshBasicMaterial, TextureLoader, AnimationAction, AnimationClip, AnimationMixer, BoxGeometry, CanvasTexture, Color, ConeGeometry,
   CylinderGeometry, DirectionalLight, DoubleSide, Fog, Group, HemisphereLight, LoopOnce, Mesh, MeshStandardMaterial, Object3D,
   PerspectiveCamera, PlaneGeometry, RepeatWrapping, Scene, ShaderMaterial, SphereGeometry, SRGBColorSpace, TorusGeometry, WebGLRenderer,
 } from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import { TUNING, type Box, type Run } from '../game/logic/run.ts'
+import { loadProps, place, type Prop } from './props.ts'
 
 // The coast in three.js: sand-stone quays with grass tops, wooden posts, the sea, distant islands and a lighthouse.
 // Reads the run, never changes it.
@@ -36,13 +38,14 @@ function stoneTexture(): CanvasTexture {
 const SEA_VERT = `varying vec2 vUv; varying vec3 vPos; void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position,1.); vPos = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`
 const SEA_FRAG = `uniform float uTime; varying vec2 vUv; varying vec3 vPos;
 void main(){
-  float d = clamp(-vPos.z / 60.0, 0.0, 1.0);
-  vec3 near = vec3(0.12,0.62,0.78), far = vec3(0.45,0.78,0.92);
+  float d = clamp(-vPos.z / 30.0, 0.0, 1.0);
+  vec3 near = vec3(0.10,0.58,0.74), far = vec3(0.30,0.70,0.89);
   vec3 col = mix(near, far, d);
   float w = sin(vPos.x*1.3 + uTime*1.6) * sin(vPos.z*1.9 - uTime*1.1);
   float glint = smoothstep(0.9, 1.0, w) * (1.0 - d);
   col += glint * 0.18;
-  gl_FragColor = vec4(col, 1.0);
+  // Fades out towards the painted sea of the backdrop.
+  gl_FragColor = vec4(col, 1.0 - smoothstep(0.55, 1.0, d));
 }`
 
 export class World {
@@ -67,9 +70,13 @@ export class World {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
     this.renderer.toneMapping = ACESFilmicToneMapping
     this.renderer.shadowMap.enabled = true
-    this.scene.background = new Color('#8fd3f5')
-    this.scene.fog = new Fog('#bfe6f7', 50, 170)
-    this.scene.add(new HemisphereLight('#dff4ff', '#e8c48a', 1.3), new AmbientLight('#ffffff', 0.25))
+    this.scene.background = new Color('#5aa5e0')
+    this.scene.fog = new Fog('#a9d8f0', 30, 90)
+    this.renderer.toneMappingExposure = 0.95
+    // Soft image-based light so the Meshy PBR textures read in their true colours.
+    this.scene.environment = new PMREMGenerator(this.renderer).fromScene(new RoomEnvironment(), 0.04).texture
+    this.scene.environmentIntensity = 0.65
+    this.scene.add(new HemisphereLight('#dff4ff', '#e8c48a', 0.8), new AmbientLight('#ffffff', 0.2))
     const sun = new DirectionalLight('#fff1d6', 2.4)
     sun.position.set(-12, 20, 14)
     sun.castShadow = true
@@ -77,10 +84,10 @@ export class World {
     Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 16, bottom: -10, near: 1, far: 70 })
     this.scene.add(sun, sun.target)
     this.sunLight = sun
-    this.sea = new ShaderMaterial({ uniforms: { uTime: { value: 0 } }, vertexShader: SEA_VERT, fragmentShader: SEA_FRAG })
-    const sea = new Mesh(new PlaneGeometry(600, 160), this.sea)
+    this.sea = new ShaderMaterial({ uniforms: { uTime: { value: 0 } }, vertexShader: SEA_VERT, fragmentShader: SEA_FRAG, transparent: true, depthWrite: false })
+    const sea = new Mesh(new PlaneGeometry(600, 60), this.sea)
     sea.rotation.x = -Math.PI / 2
-    sea.position.set(150, -0.05, -40)
+    sea.position.set(150, -0.05, -15)
     this.scene.add(sea)
     this.scene.add(this.ruffo)
     this.placeholder()
@@ -88,20 +95,38 @@ export class World {
 
   private sunLight: DirectionalLight
 
-  /** Build the level's static scenery once. */
-  build(run: Run): void {
+  /** Build the level's static scenery once: Meshy props where they loaded, simple shapes otherwise. */
+  async build(run: Run): Promise<void> {
+    this.loadBackdrop()
+    const props = await loadProps(import.meta.env.BASE_URL)
     const stone = new MeshStandardMaterial({ map: stoneTexture(), roughness: 0.9 })
     const grass = new MeshStandardMaterial({ color: '#7cc24a', roughness: 0.8 })
     const wood = new MeshStandardMaterial({ color: '#9a6a3c', roughness: 0.85 })
-    for (const s of run.level.solids) this.addSolid(s, stone, grass, wood)
+    for (const s of run.level.solids) {
+      const thin = s.h <= 0.6
+      if (!thin && props.block) this.addQuay(s, props.block, props.pot)
+      else if (thin && props.pier) this.addPier(s, props.pier)
+      else this.addSolid(s, stone, grass, wood)
+    }
     // Shells: golden scallops.
     const gold = new MeshStandardMaterial({ color: '#ffc63a', metalness: 0.6, roughness: 0.3, emissive: '#7a4a00', emissiveIntensity: 0.25 })
     for (const sh of run.level.shells) {
       const g = new Group()
-      const fan = new Mesh(new SphereGeometry(0.32, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), gold)
-      fan.scale.set(1.4, 0.45, 1.5)
-      fan.rotation.x = Math.PI / 2
-      g.add(fan)
+      if (props.shell) {
+        const m = place(props.shell, 0.72, 0.72 * props.shell.size.y / props.shell.size.x, 0.72 * props.shell.size.z / props.shell.size.x)
+        m.position.y = -0.36
+        // A warmer, shinier gold than the baked texture, so shells pop against the sand stone.
+        m.traverse((o) => {
+          const mat = (o as Mesh).material as MeshStandardMaterial | undefined
+          if (mat && 'emissive' in mat) { mat.emissive.set('#a86a00'); mat.emissiveIntensity = 0.35; mat.metalness = 0.55; mat.roughness = 0.35 }
+        })
+        g.add(m)
+      } else {
+        const fan = new Mesh(new SphereGeometry(0.32, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), gold)
+        fan.scale.set(1.4, 0.45, 1.5)
+        fan.rotation.x = Math.PI / 2
+        g.add(fan)
+      }
       g.position.set(sh.x, sh.y, 0)
       this.scene.add(g)
       this.shells.push(g)
@@ -115,7 +140,42 @@ export class World {
     goal.add(post, flag)
     goal.position.set(run.level.goal.x + 0.5, run.level.goal.y, -0.4)
     this.scene.add(goal)
-    this.scenery(run.level.length)
+  }
+
+  /** A stone quay: Meshy grass-topped blocks in a row along the top, a darker stone wall down into the sea. */
+  private addQuay(s: Box, block: Prop, pot?: Prop): void {
+    const n = Math.max(1, Math.round(s.w / 2.2))
+    const tw = s.w / n
+    const bh = Math.min(1.5, s.h + 0.2)
+    const depth = 2.6
+    for (let i = 0; i < n; i++) {
+      const b = place(block, tw * 1.04, bh, depth)
+      b.position.set(s.x + tw * (i + 0.5), s.y + s.h - bh + 0.05, -depth / 2 + 0.75)
+      this.scene.add(b)
+    }
+    const below = s.y + s.h - bh + 0.05
+    if (below > -0.5) {
+      const wall = new Mesh(new BoxGeometry(s.w * 0.98, below + 0.6, depth * 0.95), new MeshStandardMaterial({ color: '#b8925e', roughness: 1 }))
+      wall.position.set(s.x + s.w / 2, (below - 0.6) / 2, -depth / 2 + 0.75)
+      wall.receiveShadow = true
+      this.scene.add(wall)
+    }
+    // A flower pot on the back of long quays.
+    if (pot && s.w >= 6) {
+      for (let x = s.x + 2.2; x < s.x + s.w - 1.5; x += 7.5) {
+        const p = place(pot, 1.1, 1.1 * pot.size.y / pot.size.x, 1.1 * pot.size.z / pot.size.x)
+        p.position.set(x, s.y + s.h, -1.1)
+        this.scene.add(p)
+      }
+    }
+  }
+
+  /** A floating wooden platform: the Meshy pier scaled to the box, planks on top. */
+  private addPier(s: Box, pier: Prop): void {
+    const h = 1.1
+    const p = place(pier, s.w, h, 1.6)
+    p.position.set(s.x + s.w / 2, s.y + s.h - h, -0.1)
+    this.scene.add(p)
   }
 
   private addSolid(s: Box, stone: MeshStandardMaterial, grass: MeshStandardMaterial, wood: MeshStandardMaterial): void {
@@ -154,37 +214,20 @@ export class World {
     }
   }
 
-  private scenery(length: number): void {
-    const rock = new MeshStandardMaterial({ color: '#b9a98f', roughness: 1 })
-    const green = new MeshStandardMaterial({ color: '#6fb24a', roughness: 1 })
-    const white = new MeshStandardMaterial({ color: '#f3f0e8' })
-    const red = new MeshStandardMaterial({ color: '#d94c3a' })
-    for (let i = 0; i < 8; i++) {
-      const x = (i / 8) * (length + 40) - 10 + (i % 3) * 4
-      const z = -55 - (i % 3) * 18
-      const r = 5 + (i % 4) * 2
-      const isle = new Mesh(new SphereGeometry(r, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), rock)
-      isle.scale.set(1.4, 0.55 + (i % 2) * 0.3, 1)
-      isle.position.set(x, -0.2, z)
-      const cap = new Mesh(new SphereGeometry(r * 0.8, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), green)
-      cap.scale.set(1.4, 0.35, 1)
-      cap.position.set(x, r * (0.55 + (i % 2) * 0.3) - 0.6, z)
-      this.scene.add(isle, cap)
-    }
-    // A lighthouse on the far point.
-    const lh = new Group()
-    for (let k = 0; k < 4; k++) {
-      const seg = new Mesh(new CylinderGeometry(1.1 - k * 0.12, 1.2 - k * 0.12, 2), k % 2 ? red : white)
-      seg.position.y = 1 + k * 2
-      lh.add(seg)
-    }
-    const lamp = new Mesh(new CylinderGeometry(0.7, 0.7, 1), new MeshStandardMaterial({ color: '#fff6c2', emissive: '#ffe27a', emissiveIntensity: 0.6 }))
-    lamp.position.y = 8.5
-    const roof = new Mesh(new ConeGeometry(0.9, 1.2, 12), red)
-    roof.position.y = 9.6
-    lh.add(lamp, roof)
-    lh.position.set(length * 0.7, 2, -50)
-    this.scene.add(lh)
+  private backdrop: Mesh | null = null
+  /** Backdrop plane: distance from the camera, size, and where its horizon row sits (share of height from the top). */
+  private static BACK = { dist: 80, h: 64, horizon: 0.82, parallax: 0.15 }
+
+  private loadBackdrop(): void {
+    new TextureLoader().load(`${import.meta.env.BASE_URL}backdrop-coast.webp`, (tex) => {
+      tex.colorSpace = SRGBColorSpace
+      const { h } = World.BACK
+      const w = (h * tex.image.width) / tex.image.height
+      const m = new Mesh(new PlaneGeometry(w, h), new MeshBasicMaterial({ map: tex, fog: false, depthWrite: false, toneMapped: false }))
+      m.renderOrder = -1
+      this.backdrop = m
+      this.scene.add(m)
+    })
   }
 
   /** A stand-in Ruffo until the Meshy model is in public/models/ruffo.glb. */
@@ -309,6 +352,11 @@ export class World {
     const dist = portrait ? 14 : 10.5
     this.camera.position.set(this.camX, this.camY + 0.9, dist)
     this.camera.lookAt(this.camX, this.camY + 0.4, 0)
+    if (this.backdrop) {
+      const B = World.BACK
+      const eye = this.camY + 0.9
+      this.backdrop.position.set(this.camX * (1 - B.parallax) + 18, eye + (B.horizon - 0.5) * B.h, this.camera.position.z - B.dist)
+    }
     this.sunLight.position.set(this.camX - 12, 20, 14)
     this.sunLight.target.position.set(this.camX, 0, 0)
     this.renderer.render(this.scene, this.camera)

@@ -35,7 +35,7 @@ export class App {
     root.appendChild(canvas)
     this.world = new World(canvas)
     this.run = startRun(levels[0])
-    this.world.build(this.run)
+    void this.world.build(this.run)
     void this.world.loadRuffo(`${import.meta.env.BASE_URL}models/ruffo.glb`)
 
     this.hud = el('div', 'hud')
