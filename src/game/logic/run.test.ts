@@ -146,3 +146,53 @@ test('the bill knocks out a crab ahead and breaks a crate, freeing its shell', (
   assert.equal(run.crates[0].broken, true)
   assert.equal(shellHidden(run, 0), false)
 })
+
+test('a raft carries Ruffo along and holds him only from above', () => {
+  const run = startRun(arena({ solids: [], rafts: [{ x: 1, y: 1, w: 3, dx: 6, dy: 2, period: 4 }], start: { x: 2, y: 1 } }))
+  for (let i = 0; i < 120; i++) assert.ok(!step(run, idle).some((e) => e.type === 'splash'))
+  assert.ok(Math.abs(run.ruffo.x - 8) < 0.1, 'half a period later he is at the far end')
+  assert.ok(Math.abs(run.ruffo.y - 3) < 1e-6)
+  run.ruffo.y = 0.9; run.ruffo.vy = 12
+  for (let i = 0; i < 6; i++) step(run, idle)
+  assert.ok(run.ruffo.y > 1.5 && !run.ruffo.onGround, 'jumping up through it is free')
+})
+
+test('a rotten plank cracks, falls and comes back', () => {
+  const run = startRun(arena({ solids: [], rotten: [{ x: 1, y: 1, w: 3 }], start: { x: 2, y: 1 }, waterY: -50 }))
+  const seen: string[] = []
+  for (let i = 0; i < 60; i++) seen.push(...step(run, idle).map((e) => e.type))
+  assert.ok(seen.indexOf('crack') >= 0 && seen.indexOf('rot') > seen.indexOf('crack'))
+  assert.ok(run.ruffo.y < 0, 'Ruffo fell with it')
+  for (let i = 0; i < 60 * TUNING.rotBack; i++) step(run, idle)
+  assert.equal(run.wear[0], 0)
+})
+
+test('a sail drum throws Ruffo about twice as high as a jump', () => {
+  const run = startRun(arena({ drums: [{ x: 4, y: 1 }] }))
+  let top = 0
+  let hits = 0
+  for (let i = 0; i < 90; i++) { hits += step(run, right).filter((e) => e.type === 'drum').length; top = Math.max(top, run.ruffo.y) }
+  assert.equal(hits, 1)
+  assert.ok(top > 5.5 && top < 7.5)
+})
+
+test('an urchin hurts from every side and does not mind the bill', () => {
+  for (const above of [false, true]) {
+    const run = startRun(arena({ urchins: [{ x: 6, y: 1 }] }))
+    run.ruffo.x = above ? 6 : 4.6
+    run.ruffo.y = above ? 4 : 1
+    const seen: string[] = []
+    for (let i = 0; i < 60; i++) seen.push(...step(run, above ? idle : { ...right, peck: i % 2 === 0 }).map((e) => e.type))
+    assert.ok(seen.includes('hurt'))
+    assert.ok(!seen.includes('stomp') && !seen.includes('bonk'))
+  }
+})
+
+test('levels: ids are unique, every shell and checkpoint sits inside the level, starts and goals stand on ground', () => {
+  assert.equal(new Set(levels.map((l) => l.id)).size, levels.length)
+  for (const l of levels) {
+    for (const s of l.shells) assert.ok(s.x > 0 && s.x < l.length && s.y > l.waterY, l.id)
+    const grounded = (p: { x: number; y: number }) => l.solids.some((s) => p.x > s.x && p.x < s.x + s.w && Math.abs(s.y + s.h - p.y) < 1e-6)
+    for (const p of [l.start, l.goal, ...l.checkpoints]) assert.ok(grounded(p), `${l.id} ${JSON.stringify(p)}`)
+  }
+})

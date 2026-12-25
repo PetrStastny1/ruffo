@@ -110,3 +110,8 @@ export const crate = () => { if (!sample('clack0', 1, 0.7)) tone(220, 60, 0.2, '
 export const hurt = () => { hurtTurn ^= 1; if (!say(hurtTurn ? 'hurt0' : 'hurt1', 0.85, vary())) tone(520, 140, 0.3, 'sawtooth', 0.14) }
 /** Ruffo grumbles when left standing around. */
 export const grumble = () => { say('grumble', 0.7) }
+/** A sail drum: a taut boing. */
+export const drum = () => { tone(150, 420, 0.22, 'triangle', 0.3); setTimeout(() => tone(260, 520, 0.18, 'sine', 0.16), 50) }
+/** A rotten plank cracks, then lets go. */
+export const crack = () => { if (!sample('clack1', 0.55, 1.35)) tone(900, 300, 0.05, 'square', 0.1) }
+export const rot = () => { if (!sample('clack0', 0.7, 0.8)) tone(200, 70, 0.2, 'sawtooth', 0.12) }

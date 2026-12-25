@@ -1,6 +1,6 @@
 import {
   BoxGeometry, Color, DoubleSide, Euler, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion,
-  ShaderMaterial, Vector3, type BufferGeometry, type Material, type Scene,
+  AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, PointLight, ShaderMaterial, SRGBColorSpace, Sprite, SpriteMaterial, Vector3, type Material, type Object3D,
 } from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
@@ -29,6 +29,61 @@ export async function loadKit(base: string): Promise<Kit | null> {
   } catch {
     return null
   }
+}
+
+/** Several pieces baked into one geometry (metres, plain floats), for things that move as a whole. */
+export function bake(kit: Kit, pieces: { name: string; m: Matrix4; tint?: Color }[]): BufferGeometry {
+  const pos: number[] = []
+  const nor: number[] = []
+  const col: number[] = []
+  const idx: number[] = []
+  const v = new Vector3()
+  for (const { name, m, tint } of pieces) {
+    const part = kit.get(name)
+    if (!part) continue
+    const g = part.geometry
+    const full = m.clone().multiply(part.matrix)
+    const turn = full.clone().invert().transpose()
+    const base = pos.length / 3
+    const { position, normal, color } = g.attributes
+    for (let i = 0; i < position.count; i++) {
+      v.fromBufferAttribute(position, i).applyMatrix4(full)
+      pos.push(v.x, v.y, v.z)
+      v.fromBufferAttribute(normal, i).transformDirection(turn)
+      nor.push(v.x, v.y, v.z)
+      col.push(color.getX(i) * (tint?.r ?? 1), color.getY(i) * (tint?.g ?? 1), color.getZ(i) * (tint?.b ?? 1))
+    }
+    for (let i = 0; i < g.index!.count; i++) idx.push(base + g.index!.getX(i))
+  }
+  const out = new BufferGeometry()
+  out.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3))
+  out.setAttribute('normal', new BufferAttribute(new Float32Array(nor), 3))
+  out.setAttribute('color', new BufferAttribute(new Float32Array(col), 3))
+  out.setIndex(idx)
+  return out
+}
+
+/** A piece's place: position, scale, turns. */
+export function at(x: number, y: number, z: number, scale: [number, number, number] | number = 1, ry = 0, rz = 0, rx = 0): Matrix4 {
+  const s = typeof scale === 'number' ? new Vector3(scale, scale, scale) : new Vector3(...scale)
+  return new Matrix4().compose(new Vector3(x, y, z), new Quaternion().setFromEuler(new Euler(rx, ry, rz, 'YXZ')), s)
+}
+
+let glowMap: CanvasTexture | null = null
+function glowTexture(): CanvasTexture {
+  if (glowMap) return glowMap
+  const c = document.createElement('canvas')
+  c.width = c.height = 128
+  const g = c.getContext('2d')!
+  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64)
+  grad.addColorStop(0, 'rgba(255,226,150,1)')
+  grad.addColorStop(0.25, 'rgba(255,190,90,0.45)')
+  grad.addColorStop(1, 'rgba(255,150,50,0)')
+  g.fillStyle = grad
+  g.fillRect(0, 0, 128, 128)
+  glowMap = new CanvasTexture(c)
+  glowMap.colorSpace = SRGBColorSpace
+  return glowMap
 }
 
 /** The quay's front face and back edge (z), shared with the props that stand on it. */
@@ -72,17 +127,17 @@ function closest<T extends readonly (readonly [string, number])[]>(set: T, w: nu
 
 const FOAM_VERT = `varying vec2 vUv; varying vec3 vPos; void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position,1.); vPos = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`
 /** A band of foam against a wall (uv.y = 0 at the wall) with ripples drifting out from it. */
-const FOAM_EDGE = `uniform float uTime; varying vec2 vUv; varying vec3 vPos;
+const FOAM_EDGE = `uniform float uTime; uniform vec3 uTint; varying vec2 vUv; varying vec3 vPos;
 void main(){
   float edge = 0.26 + 0.09*sin(vPos.x*3.1 + uTime*1.3) + 0.05*sin(vPos.x*7.3 - uTime*2.0);
   float a = 1.0 - smoothstep(edge - 0.1, edge, vUv.y);
   float r = fract(vUv.y*1.6 - uTime*0.22 + 0.15*sin(vPos.x*1.7));
   float ring = smoothstep(0.0, 0.1, r) * (1.0 - smoothstep(0.1, 0.24, r)) * (1.0 - vUv.y) * 0.55;
   float ends = smoothstep(0.0, 0.06, vUv.x) * smoothstep(1.0, 0.94, vUv.x);
-  gl_FragColor = vec4(vec3(1.0), max(a*0.92, ring) * ends);
+  gl_FragColor = vec4(uTint, max(a*0.92, ring) * ends);
 }`
 /** A ring of foam round a rock or an islet. */
-const FOAM_RING = `uniform float uTime; varying vec2 vUv; varying vec3 vPos;
+const FOAM_RING = `uniform float uTime; uniform vec3 uTint; varying vec2 vUv; varying vec3 vPos;
 void main(){
   vec2 p = vUv*2.0 - 1.0;
   float d = length(p), ang = atan(p.y, p.x);
@@ -90,7 +145,7 @@ void main(){
   float a = smoothstep(rim - 0.2, rim - 0.06, d) * (1.0 - smoothstep(rim, rim + 0.07, d));
   float r = fract(d*2.2 - uTime*0.25);
   float ring = smoothstep(0.0, 0.1, r) * (1.0 - smoothstep(0.1, 0.25, r)) * smoothstep(rim, rim + 0.1, d) * (1.0 - smoothstep(0.8, 1.0, d)) * 0.5;
-  gl_FragColor = vec4(vec3(1.0), max(a*0.9, ring));
+  gl_FragColor = vec4(uTint, max(a*0.9, ring));
 }`
 
 /** Vertex-coloured material with a hand-painted grain: soft noise in world space, stretched along the wood's length. */
@@ -129,10 +184,10 @@ interface Floater { g: Group; y: number; phase: number; roll: number }
 
 export class Coast {
   private items = new Map<string, Item[]>()
-  private foamEdge = new ShaderMaterial({ uniforms: { uTime: { value: 0 } }, vertexShader: FOAM_VERT, fragmentShader: FOAM_EDGE, transparent: true, depthWrite: false })
-  private foamRing = new ShaderMaterial({ uniforms: { uTime: { value: 0 } }, vertexShader: FOAM_VERT, fragmentShader: FOAM_RING, transparent: true, depthWrite: false })
+  private foamEdge = new ShaderMaterial({ uniforms: { uTime: { value: 0 }, uTint: { value: new Color(1, 1, 1) } }, vertexShader: FOAM_VERT, fragmentShader: FOAM_EDGE, transparent: true, depthWrite: false })
+  private foamRing = new ShaderMaterial({ uniforms: { uTime: { value: 0 }, uTint: { value: new Color(1, 1, 1) } }, vertexShader: FOAM_VERT, fragmentShader: FOAM_RING, transparent: true, depthWrite: false })
   private floaters: Floater[] = []
-  private scene: Scene
+  private scene: Object3D
   private kit: Kit
   private level: Level
   private r: () => number
@@ -143,17 +198,27 @@ export class Coast {
   private plain = new MeshStandardMaterial({ vertexColors: true, roughness: 0.8, envMapIntensity: 0.6 })
   private leaf = new MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: DoubleSide, envMapIntensity: 0.45 })
 
-  constructor(scene: Scene, kit: Kit, level: Level) {
+  private lamps: Vector3[] = []
+  private lampLights: PointLight[] = []
+  private lit: boolean
+
+  /** `foam` tints the white of the water for the time of day; `lit` puts burning lamps along the way. */
+  constructor(scene: Object3D, kit: Kit, level: Level, foam: Color, lit: boolean) {
     this.scene = scene
     this.kit = kit
     this.level = level
+    this.lit = lit
+    this.foamEdge.uniforms.uTint.value = foam
+    this.foamRing.uniforms.uTint.value = foam
     let seed = 7
     for (const ch of level.id) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0
     this.r = rng(seed)
     for (const s of level.solids) if (s.h <= 0.6) this.pier(s); else this.quay(s)
+    for (const p of level.rotten ?? []) this.stilts(p.x, p.w, p.y)
     this.water()
     this.finish()
     this.flush()
+    this.light()
   }
 
   private material(name: string): Material {
@@ -168,8 +233,7 @@ export class Coast {
   private put(name: string, x: number, y: number, z: number, scale: [number, number, number] | number = 1, ry = 0, tint?: Color, rz = 0, rx = 0): void {
     const part = this.kit.get(name)
     if (!part) return
-    const s = typeof scale === 'number' ? new Vector3(scale, scale, scale) : new Vector3(...scale)
-    const m = new Matrix4().compose(new Vector3(x, y, z), new Quaternion().setFromEuler(new Euler(rx, ry, rz, 'YXZ')), s).multiply(part.matrix)
+    const m = at(x, y, z, scale, ry, rz, rx).multiply(part.matrix)
     let list = this.items.get(name)
     if (!list) this.items.set(name, list = [])
     list.push({ m, c: tint ?? new Color(1, 1, 1) })
@@ -250,6 +314,7 @@ export class Coast {
       if (!jar && r() < 0.5 && free(x + 0.85, 0.4)) this.put('barrel', x + 0.82, top - 0.01, BACK + 0.45, 0.85, r() * 6.3)
       taken.push([x - 0.5, x + 1.3])
     }
+    if (this.lit) for (let x = x0 + 1.2; x < x1 - 0.4; x += 4.5) if (free(x, 0.3)) { this.lamp(x, top, BACK + 0.5); taken.push([x - 0.4, x + 0.4]) }
     // Plants along the back edge, vines over the front, tufts in the joints.
     for (let x = x0 + 0.5 + r() * 1.2; x < x1 - 0.4; x += 1.1 + r() * 1.6) {
       const name = ['leaves_a', 'leaves_b', 'leaves_flower'][Math.floor(r() * 3)]
@@ -270,6 +335,39 @@ export class Coast {
       this.foam(this.foamRing, x, z, 2.3 * k, 2.0 * k)
     }
     this.foam(this.foamEdge, s.x + s.w / 2, FRONT + 0.62, s.w + 0.5, 1.3)
+  }
+
+  /** Thin grey posts behind a rotten plank. */
+  private stilts(x: number, w: number, top: number): void {
+    const bottom = this.level.waterY - 0.9
+    for (const px of [x + 0.18, x + w - 0.18]) {
+      this.put('post', px, bottom, -0.8, [0.55, top - 0.1 - bottom, 0.55], px, new Color(0.62, 0.66, 0.6))
+      this.foam(this.foamRing, px, -0.8, 0.8, 0.8)
+    }
+  }
+
+  /** A lamp on a post at the back of the walkway. */
+  private lamp(x: number, y: number, z: number): void {
+    this.put('post', x, y - 0.02, z, [0.5, 1.75, 0.5], x)
+    this.put('lantern', x, y + 1.72 + 0.78, z)
+    this.lamps.push(new Vector3(x, y + 1.95, z))
+  }
+
+  /** Glow round every burning lamp, and four real lights that follow the player from lamp to lamp. */
+  private light(): void {
+    if (!this.lit) return
+    const mat = new SpriteMaterial({ map: glowTexture(), blending: AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.8, color: '#ffb866' })
+    for (const p of this.lamps) {
+      const s = new Sprite(mat)
+      s.position.copy(p).setZ(p.z + 0.2)
+      s.scale.setScalar(2.6)
+      this.scene.add(s)
+    }
+    for (let i = 0; i < Math.min(4, this.lamps.length); i++) {
+      const l = new PointLight('#ffb45a', 26, 9, 1.7)
+      this.scene.add(l)
+      this.lampLights.push(l)
+    }
   }
 
   /** No platform hangs over this stretch of ground. */
@@ -321,6 +419,11 @@ export class Coast {
       this.put('post_rope', x, top - 0.36, 0.7, 0.85, r() * 6.3, wood())
       if (ground <= this.level.waterY) this.foam(this.foamRing, x, -0.92, 1.1, 1.1)
     }
+    if (this.lit) {
+      const x = s.x + s.w - inset
+      this.put('lantern', x, top + 0.34 + 0.78, -0.92)
+      this.lamps.push(new Vector3(x, top + 0.58, -0.92))
+    }
     // A cross brace between the back posts of a long platform.
     if (s.w > 2.2) {
       const len = Math.hypot(s.w - inset * 2, 0.9)
@@ -349,6 +452,7 @@ export class Coast {
     const z = BACK + 0.55
     this.put('arch', x, y, z, 1, 0, this.stoneTint(y + 2))
     this.put('lantern', x, y + 1.75 + 1.2 - 0.02, z, 1.15)
+    this.lamps.push(new Vector3(x, y + 2.3, z))
     const side = r() < 0.5 ? -1 : 1
     for (const [dx, dy, k] of [[1.75, 2.2, 1.05], [1.45, 2.95, 1.2], [0.75, 3.4, 1.05], [1.95, 1.45, 0.8], [0.05, 3.55, 0.75]] as const) {
       this.put('blossom', x + side * dx, y + dy, z + 0.3 + r() * 0.15, k, r() * 6.3)
@@ -396,7 +500,11 @@ export class Coast {
     this.items.clear()
   }
 
-  frame(time: number): void {
+  frame(time: number, x: number): void {
+    if (this.lampLights.length) {
+      const near = [...this.lamps].sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))
+      this.lampLights.forEach((l, i) => l.position.copy(near[i]).setZ(near[i].z + 0.9))
+    }
     this.foamEdge.uniforms.uTime.value = time
     this.foamRing.uniforms.uTime.value = time
     for (const f of this.floaters) {

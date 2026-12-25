@@ -508,6 +508,69 @@ def amphora(name, seed, height=1.0):
     return p
 
 
+def drum(name, seed):
+    """A sail drum: a low barrel with striped sail cloth stretched over it. 1 wide, 0.5 high, stands on the origin."""
+    p = Piece(name)
+    seg = 24
+    for verts, faces in tube(lambda t: 0.4 + 0.05 * math.sin(math.pi * t), 0, 0.4, seg=seg, rings=3, cap_top=False):
+        p.add(verts, faces, [mix(WOOD, WOOD_DARK, 0.25 * (round(math.atan2(-v.z, v.x) / math.tau * seg) % 2)) for v in verts])
+    red, white = lin('#d8392b'), lin('#efe6d2')
+    verts, cols, faces = [], [], []
+    rings = 5
+    for i in range(seg):
+        for j in range(rings + 1):
+            t = j / rings
+            rad = 0.49 * (1 - t)
+            # Two rims per wedge keep the stripes sharp.
+            for e in (0, 1):
+                a = (i + e) / seg * math.tau
+                verts.append(V((math.cos(a) * rad, 0.4 + 0.1 * math.sqrt(max(0.0, 1 - (1 - t) ** 2)), -math.sin(a) * rad)))
+                cols.append(red if (i // 3) % 2 else white)
+        base = i * (rings + 1) * 2
+        for j in range(rings):
+            a = base + j * 2
+            faces.append((a, a + 1, a + 3, a + 2))
+    p.add(verts, faces, cols)
+    ring_v, ring_f, around = torus(0.47, 0.045, seg=22, sides=6)
+    rng = p.add(ring_v, ring_f, [mix(ROPE_DARK, ROPE, 0.5 + 0.5 * math.sin(a * 11 + b)) for a, b in around])
+    p.move(rng, offset=(0, 0.37, 0))
+    return p
+
+
+def urchin(name, seed):
+    """A sulky sea urchin with spines all round and two eyes to the front (towards the camera)."""
+    rnd = random.Random(seed)
+    p = Piece(name)
+    dark, mid, tip = lin('#2a1440'), lin('#5b2a86'), lin('#b57be6')
+    cy, rad = 0.24, 0.22
+    verts, faces = sphere(2)
+    p.add([V((v.x * rad, v.y * rad * 0.9 + cy, v.z * rad)) for v in verts], faces, [mix(dark, mid, 0.5 + 0.5 * v.y) for v in verts])
+    count = 46
+    for i in range(count):
+        y = 1 - 1.55 * (i + 0.5) / count
+        a = i * 2.39996
+        flat = math.sqrt(max(0.0, 1 - y * y))
+        n = V((math.cos(a) * flat, y, math.sin(a) * flat))
+        if n.z > 0.72 and -0.25 < n.y < 0.6 and abs(n.x) < 0.6:
+            continue  # room for the eyes
+        side = n.cross(V((0.3, 1, 0.2))).normalized()
+        up = n.cross(side).normalized()
+        base = n * rad * 0.8 + V((0, cy, 0))
+        ring = [base + (side * math.cos(k * math.tau / 4) + up * math.sin(k * math.tau / 4)) * 0.034 for k in range(4)]
+        end = base + n * rnd.uniform(0.2, 0.29)
+        end.y = max(0.02, end.y)
+        p.add(ring + [end], [(k, (k + 1) % 4, 4) for k in range(4)], [mid] * 4 + [tip])
+    for sx in (-1, 1):
+        for radius, z, y, col in ((0.066, 0.2, 0.0, lin('#f3efe6')), (0.03, 0.252, -0.008, lin('#120a18'))):
+            v2, f2 = sphere(2)
+            p.add([V((v.x * radius + sx * 0.082, v.y * radius + cy + 0.05 + y, v.z * radius * 0.6 + z)) for v in v2], f2, [col] * len(v2))
+        # A heavy brow, low in the middle.
+        bv, bf, _ = rounded_box(0.17, 0.045, 0.05, 0.015, n=(1, 1, 1))
+        rng = p.add(bv, bf, [dark] * len(bv))
+        p.move(rng, offset=(sx * 0.085, cy + 0.115, 0.245), rot_z=sx * 0.42)
+    return p
+
+
 # ---------------------------------------------------------------- afloat
 BUOY_RED, BUOY_WHITE = lin('#c93a26'), lin('#ddd8cc')
 
@@ -558,6 +621,8 @@ def kit():
         barrel('barrel', 121),
         amphora('amphora', 131),
         buoy('buoy', 111),
+        drum('drum', 141),
+        urchin('urchin', 151),
     ]
     return pieces
 

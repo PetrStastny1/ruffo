@@ -1,5 +1,5 @@
 import {
-  BoxGeometry, CanvasTexture, Color, ConeGeometry, Group, Mesh, MeshStandardMaterial, SphereGeometry, SRGBColorSpace, Vector3, type Object3D, type Scene,
+  BoxGeometry, CanvasTexture, Color, ConeGeometry, Group, Mesh, MeshStandardMaterial, SphereGeometry, SRGBColorSpace, Vector3, type Object3D,
 } from 'three'
 import { enemyBox, shellHidden, type Run } from '../game/logic/run.ts'
 import { place, type Prop } from './props.ts'
@@ -44,13 +44,14 @@ export class Actors {
   private crates: Object3D[] = []
   private shows: Show[] = []
   private time = 0
-  private scene: Scene
+  private scene: Object3D = new Group()
 
-  constructor(scene: Scene) {
-    this.scene = scene
-  }
-
-  build(run: Run, props: Partial<Record<'crab' | 'gull', Prop>>): void {
+  /** Everyone in a new level; the last level's crew went away with its stage. */
+  build(stage: Object3D, run: Run, props: Partial<Record<'crab' | 'gull', Prop>>): void {
+    this.scene = stage
+    this.enemies = []
+    this.crates = []
+    this.shows = []
     const red = new MeshStandardMaterial({ color: '#e2552f', roughness: 0.6 })
     const white = new MeshStandardMaterial({ color: '#f4f1ea', roughness: 0.7 })
     const yellow = new MeshStandardMaterial({ color: '#ffc23a', roughness: 0.5 })
