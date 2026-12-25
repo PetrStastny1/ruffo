@@ -10,9 +10,10 @@ import { TUNING, type Box, type Run } from '../game/logic/run.ts'
 import { loadProps, place, type Prop } from './props.ts'
 import { Actors } from './actors.ts'
 import { Face, type Mood } from './face.ts'
+import { Coast, loadKit } from './coast.ts'
 
-// The coast in three.js: sand-stone quays with grass tops, wooden posts, the sea, distant islands and a lighthouse.
-// Reads the run, never changes it.
+// The coast in three.js: the quays, piers and middle distance come from the Blender kit (coast.ts), the far distance is a
+// painted backdrop, the sea is a shader. Reads the run, never changes it.
 
 function stoneTexture(): CanvasTexture {
   const c = document.createElement('canvas')
@@ -41,11 +42,17 @@ const SEA_VERT = `varying vec2 vUv; varying vec3 vPos; void main(){ vUv = uv; ve
 const SEA_FRAG = `uniform float uTime; varying vec2 vUv; varying vec3 vPos;
 void main(){
   float d = clamp(-vPos.z / 30.0, 0.0, 1.0);
-  vec3 near = vec3(0.10,0.58,0.74), far = vec3(0.30,0.70,0.89);
-  vec3 col = mix(near, far, d);
+  // Turquoise shallows by the quays, deeper blue further out, then the painted sea of the backdrop.
+  vec3 shallow = vec3(0.07,0.66,0.72), deep = vec3(0.05,0.50,0.72), far = vec3(0.30,0.70,0.89);
+  vec3 col = mix(shallow, deep, smoothstep(-1.0, -9.0, vPos.z));
+  col = mix(col, far, smoothstep(0.3, 1.0, d));
+  // Long lazy streaks of light, and small glints on top.
+  float bend = sin(vPos.x*0.35 + uTime*0.25) * 1.4;
+  float s1 = sin(vPos.z*2.3 + bend + sin(vPos.x*0.8 - uTime*0.4)*0.9);
+  float streak = smoothstep(0.86, 1.0, s1) * (0.5 + 0.5*sin(vPos.x*1.1 + vPos.z*0.6 + uTime*0.7));
   float w = sin(vPos.x*1.3 + uTime*1.6) * sin(vPos.z*1.9 - uTime*1.1);
-  float glint = smoothstep(0.9, 1.0, w) * (1.0 - d);
-  col += glint * 0.18;
+  float glint = smoothstep(0.9, 1.0, w);
+  col += (streak*0.10 + glint*0.14) * (1.0 - d);
   // Fades out towards the painted sea of the backdrop.
   gl_FragColor = vec4(col, 1.0 - smoothstep(0.55, 1.0, d));
 }`
@@ -70,6 +77,7 @@ export class World {
   private flapT = 0
   private face: Face | null = null
   private idleT = 0
+  private coast: Coast | null = null
   /** Called when Ruffo has been left standing around long enough to grumble. */
   onGrumble: () => void = () => {}
 
@@ -104,18 +112,17 @@ export class World {
 
   private sunLight: DirectionalLight
 
-  /** Build the level's static scenery once: Meshy props where they loaded, simple shapes otherwise. */
+  /** Build the level's static scenery once: the Blender kit and the Meshy props where they loaded, simple shapes otherwise. */
   async build(run: Run): Promise<void> {
     this.loadBackdrop()
-    const props = await loadProps(import.meta.env.BASE_URL)
+    const [props, kit] = await Promise.all([loadProps(import.meta.env.BASE_URL), loadKit(import.meta.env.BASE_URL)])
     const stone = new MeshStandardMaterial({ map: stoneTexture(), roughness: 0.9 })
     const grass = new MeshStandardMaterial({ color: '#7cc24a', roughness: 0.8 })
     const wood = new MeshStandardMaterial({ color: '#9a6a3c', roughness: 0.85 })
+    if (kit) this.coast = new Coast(this.scene, kit, run.level)
     for (const s of run.level.solids) {
-      const thin = s.h <= 0.6
-      if (!thin && props.block) this.addQuay(s, props.block, props.pot, run.level.goal.x)
-      else if (thin && props.pier) this.addPier(s, props.pier)
-      else this.addSolid(s, stone, grass, wood)
+      if (!kit) this.addSolid(s, stone, grass, wood)
+      if (s.h > 0.6 && props.pot) this.addPots(s, props.pot, run.level.goal.x)
     }
     // Shells: golden scallops.
     const gold = new MeshStandardMaterial({ color: '#ffc63a', metalness: 0.6, roughness: 0.3, emissive: '#7a4a00', emissiveIntensity: 0.25 })
@@ -127,7 +134,7 @@ export class World {
         // A warmer, shinier gold than the baked texture, so shells pop against the sand stone.
         m.traverse((o) => {
           const mat = (o as Mesh).material as MeshStandardMaterial | undefined
-          if (mat && 'emissive' in mat) { mat.emissive.set('#a86a00'); mat.emissiveIntensity = 0.35; mat.metalness = 0.55; mat.roughness = 0.35 }
+          if (mat && 'emissive' in mat) { mat.color.set('#ffb52e'); mat.emissive.set('#c97a00'); mat.emissiveIntensity = 0.5; mat.metalness = 0.35; mat.roughness = 0.3 }
         })
         g.add(m)
       } else {
@@ -147,7 +154,8 @@ export class World {
   /** The finish: a bunting arch with a life ring, and behind it Ruffo's trophy, a giant golden shell on a pedestal. */
   private buildGoal(x: number, y: number, wood: MeshStandardMaterial, shell?: Prop): void {
     const g = new Group()
-    for (const dx of [-1.3, 1.3]) {
+    // The posts and the pedestal come from the kit (coast.ts) when it loaded.
+    if (!this.coast) for (const dx of [-1.3, 1.3]) {
       const post = new Mesh(new CylinderGeometry(0.13, 0.16, 3.8, 10), wood)
       post.position.set(dx, 1.9, 0.2)
       post.castShadow = true
@@ -178,7 +186,7 @@ export class World {
     const trim = new Mesh(new TorusGeometry(0.77, 0.06, 8, 32), new MeshStandardMaterial({ color: '#f2b84b', metalness: 0.7, roughness: 0.3 }))
     trim.rotation.x = Math.PI / 2
     trim.position.set(3, 1.0, -0.6)
-    g.add(pedestal, trim)
+    if (!this.coast) g.add(pedestal, trim)
     const trophy = new Group()
     if (shell) {
       const m = place(shell, 1.5, 1.5 * shell.size.y / shell.size.x, 1.5 * shell.size.z / shell.size.x)
@@ -223,42 +231,15 @@ export class World {
     this.idleT = 0
   }
 
-  /** A stone quay: Meshy grass-topped blocks in a row along the top, a darker stone wall down into the sea. */
-  private addQuay(s: Box, block: Prop, pot?: Prop, goalX = Infinity): void {
-    const n = Math.max(1, Math.round(s.w / 2.2))
-    const tw = s.w / n
-    const bh = Math.min(1.5, s.h + 0.2)
-    const depth = 2.6
-    for (let i = 0; i < n; i++) {
-      const b = place(block, tw * 1.04, bh, depth)
-      b.position.set(s.x + tw * (i + 0.5), s.y + s.h - bh + 0.05, -depth / 2 + 0.75)
-      this.scene.add(b)
+  /** Flower pots along the back of the long quays. */
+  private addPots(s: Box, pot: Prop, goalX: number): void {
+    if (s.w < 6) return
+    for (let x = s.x + 2.2; x < s.x + s.w - 1.5; x += 7.5) {
+      if (x > goalX - 3 && x < goalX + 6) continue
+      const p = place(pot, 1.1, 1.1 * pot.size.y / pot.size.x, 1.1 * pot.size.z / pot.size.x)
+      p.position.set(x, s.y + s.h, -1.2)
+      this.scene.add(p)
     }
-    const below = s.y + s.h - bh + 0.05
-    if (below > -0.5) {
-      const wall = new Mesh(new BoxGeometry(s.w * 0.98, below + 0.6, depth * 0.95), new MeshStandardMaterial({ color: '#b8925e', roughness: 1 }))
-      wall.position.set(s.x + s.w / 2, (below - 0.6) / 2, -depth / 2 + 0.75)
-      wall.receiveShadow = true
-      this.scene.add(wall)
-    }
-    // A flower pot on the back of long quays.
-    if (pot && s.w >= 6) {
-      for (let x = s.x + 2.2; x < s.x + s.w - 1.5; x += 7.5) {
-        if (x > goalX - 3 && x < goalX + 6) continue
-        const p = place(pot, 1.1, 1.1 * pot.size.y / pot.size.x, 1.1 * pot.size.z / pot.size.x)
-        p.position.set(x, s.y + s.h, -1.1)
-        this.scene.add(p)
-      }
-    }
-  }
-
-  /** A floating wooden platform: the Meshy pier scaled to the box, planks on top. */
-  private addPier(s: Box, pier: Prop): void {
-    // Short legs, so Ruffo walking underneath does not pass through them.
-    const h = 0.7
-    const p = place(pier, s.w, h, 1.6)
-    p.position.set(s.x + s.w / 2, s.y + s.h - h, -0.1)
-    this.scene.add(p)
   }
 
   private addSolid(s: Box, stone: MeshStandardMaterial, grass: MeshStandardMaterial, wood: MeshStandardMaterial): void {
@@ -412,6 +393,7 @@ export class World {
   frame(run: Run, dt: number, at: { x: number; y: number } = run.ruffo): void {
     this.time += dt
     this.sea.uniforms.uTime.value = this.time
+    this.coast?.frame(this.time)
     const r = run.ruffo
     this.ruffo.position.set(at.x, at.y, 0)
     if (this.model) this.model.scale.x = 1

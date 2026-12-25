@@ -6,12 +6,12 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 // Missing files resolve to null so the scene can fall back to simple shapes.
 
 export interface Prop { object: Object3D; size: Vector3 }
-export type PropName = 'block' | 'pier' | 'pot' | 'shell' | 'crab' | 'gull'
+export type PropName = 'pot' | 'shell' | 'crab' | 'gull'
 
 export async function loadProps(base: string): Promise<Partial<Record<PropName, Prop>>> {
   const loader = new GLTFLoader()
   loader.setMeshoptDecoder(MeshoptDecoder)
-  const names: PropName[] = ['block', 'pier', 'pot', 'shell', 'crab', 'gull']
+  const names: PropName[] = ['pot', 'shell', 'crab', 'gull']
   const out: Partial<Record<PropName, Prop>> = {}
   await Promise.all(names.map(async (name) => {
     try {
