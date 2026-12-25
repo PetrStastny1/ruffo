@@ -1,6 +1,6 @@
 import {
   ACESFilmicToneMapping, AmbientLight, Box3, BufferGeometry, Float32BufferAttribute, LineBasicMaterial, LineSegments, Vector3, PMREMGenerator, MeshBasicMaterial, type InstancedMesh, AnimationAction, AnimationClip, AnimationMixer, BoxGeometry, CanvasTexture, Color, ConeGeometry,
-  CylinderGeometry, DirectionalLight, DoubleSide, Fog, Group, HemisphereLight, LoopOnce, Mesh, MeshStandardMaterial, Object3D,
+  CylinderGeometry, DirectionalLight, DoubleSide, Fog, Group, HemisphereLight, Mesh, MeshStandardMaterial, Object3D,
   PerspectiveCamera, PlaneGeometry, RepeatWrapping, Scene, ShaderMaterial, SphereGeometry, SRGBColorSpace, TorusGeometry, WebGLRenderer,
 } from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
@@ -12,6 +12,7 @@ import { Statue } from './statue.ts'
 import { loadProps, place, type Prop, type PropName } from './props.ts'
 import { Actors } from './actors.ts'
 import { Face, skullOf, type Mood } from './face.ts'
+import { Wings } from './wings.ts'
 import { Coast, loadKit, type Kit } from './coast.ts'
 import { Gadgets } from './gadgets.ts'
 import { loadAccessories, Wardrobe } from './accessories.ts'
@@ -76,6 +77,9 @@ const HOME: Level = {
 }
 const STATUE_X = 10.6
 
+/** Moments of Meshy's jump clip (seconds): a long stride for going up, legs together and the bill down for landing. */
+const AIR = { up: 0.63, down: 0.47 }
+
 /** What each home view shows: the middle and the size of the subject in the world. The free part of the screen is measured by screens.ts. */
 interface Subject { x: number; y: number; w: number; h: number; turn: number }
 export type HomeView = 'title' | 'map' | 'shop'
@@ -106,7 +110,13 @@ export class World {
   private camY = 3
   private lead = 0
   private squash = 0
-  private flapT = 0
+  /** 1 = his own height; squashed on landing, stretched in the jump, always on the way there and never at once. */
+  private stretch = 1
+  private lean = 0
+  private yaw = 0
+  /** The moment of the jump clip that is held in the air. */
+  private airPose = AIR.up
+  private wings: Wings | null = null
   private face: Face | null = null
   private wardrobe: Wardrobe | null = null
   private wearing: Wearing = { hat: null, eyes: null, neck: null }
@@ -477,6 +487,7 @@ export class World {
       this.ruffo.add(turn)
       const skull = skullOf(m)
       if (skull) this.face = new Face(skull)
+      this.wings = new Wings(m)
       const things = await loadAccessories(import.meta.env.BASE_URL)
       if (things) {
         this.wardrobe = new Wardrobe(m, things)
@@ -501,11 +512,10 @@ export class World {
     const prev = this.current ? this.actions.get(World.CLIPS[this.current]) : undefined
     if (prev === next) { this.current = name; return }
     next.reset()
-    if (name === 'jump') {
-      next.setLoop(LoopOnce, 1)
-      next.clampWhenFinished = true
-      // Start past the run-up so the take-off matches the button press.
-      next.time = next.getClip().duration * 0.3
+    if (name === 'jump' || name === 'fall') {
+      // Meshy's jump is a crouch and then a run, so in the air it would pedal. frame() holds single poses of it instead.
+      next.timeScale = 0
+      next.time = this.airPose = AIR.up
     }
     next.fadeIn(0.12).play()
     prev?.fadeOut(0.12)
@@ -519,7 +529,7 @@ export class World {
     this.camera.updateProjectionMatrix()
   }
 
-  flap(): void { this.flapT = 0.35 }
+  flap(): void { this.wings?.beat() }
   drum(index: number): void { this.gadgets?.drum(index); this.squash = 0.3 }
   drop(index: number): void { this.gadgets?.drop(index) }
   /** What Ruffo has on. */
@@ -542,23 +552,35 @@ export class World {
     const r = run.ruffo
     this.ruffo.position.set(at.x, at.y, 0)
     if (this.model) this.model.scale.x = 1
-    this.ruffo.rotation.y = r.facing > 0 ? 0 : Math.PI
-    // Squash on landing, stretch while rising, a wobble for the flap (stand-in and model alike).
+    // He turns through the camera's side, quickly but not in a single frame.
+    this.yaw += ((run.done ? -Math.PI / 2 : r.facing > 0 ? 0 : -Math.PI) - this.yaw) * Math.min(1, dt * (run.done ? 8 : 22))
+    this.ruffo.rotation.y = this.yaw
+    // Squash on landing, stretch while rising; he leans into the run, lifts his bill going up and drops it coming down.
     this.squash = Math.max(0, this.squash - dt * 2.5)
-    this.flapT = Math.max(0, this.flapT - dt)
-    const stretch = r.onGround ? 1 - this.squash : 1 + Math.min(0.12, Math.abs(r.vy) / 120)
-    this.ruffo.scale.set(1 / Math.sqrt(stretch), stretch, 1)
-    this.ruffo.rotation.z = r.onGround ? -r.vx / TUNING.runSpeed * 0.08 * r.facing : (this.flapT > 0 ? Math.sin(this.time * 60) * 0.12 : 0)
+    const stretch = r.onGround ? 1 - this.squash : 1 + Math.min(0.08, Math.abs(r.vy) / 160)
+    this.stretch += (stretch - this.stretch) * Math.min(1, dt * 20)
+    this.ruffo.scale.set(1 / Math.sqrt(this.stretch), this.stretch, 1)
+    const lean = r.onGround ? -Math.abs(r.vx) / TUNING.runSpeed * 0.08 : Math.max(-0.14, Math.min(0.1, r.vy * 0.009))
+    this.lean += (lean - this.lean) * Math.min(1, dt * 9)
+    this.ruffo.rotation.z = this.lean
     if (run.done) {
       this.play('idle')
       // Turn to the camera and hop: Big beak. Bigger ego.
-      this.ruffo.rotation.y = -Math.PI / 2 + Math.sin(this.time * 2) * 0.3
+      this.ruffo.rotation.y = this.yaw + Math.sin(this.time * 2) * 0.3
       this.ruffo.position.y = at.y + Math.abs(Math.sin(this.time * 6)) * 0.35
     } else if (!r.onGround) this.play(r.vy > 0 ? 'jump' : 'fall')
     else if (Math.abs(r.vx) > 0.5) this.play('run')
     else this.play('idle')
+    if (!r.onGround) {
+      const a = this.actions.get(World.CLIPS.jump)
+      const want = AIR.down + (AIR.up - AIR.down) * Math.max(0, Math.min(1, (r.vy + 9) / 12))
+      this.airPose += (want - this.airPose) * Math.min(1, dt * 7)
+      if (a) a.time = this.airPose
+    }
     this.face?.release()
+    this.wings?.release()
     this.mixer?.update(dt)
+    this.wings?.update(dt, !r.onGround && !run.done)
     this.wardrobe?.update()
     if (this.face) this.face.hat = this.wardrobe?.hatOn ?? false
     // Left standing around, Ruffo loses his patience: a temper, a grumble, a stamp.
