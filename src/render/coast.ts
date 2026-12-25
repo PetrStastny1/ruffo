@@ -13,11 +13,14 @@ import type { Box, Level } from '../game/logic/run.ts'
 interface Part { geometry: BufferGeometry; matrix: Matrix4 }
 export type Kit = Map<string, Part>
 
-export async function loadKit(base: string): Promise<Kit | null> {
+export const loadKit = (base: string): Promise<Kit | null> => loadPieces(`${base}models/coast-kit.glb`)
+
+/** Every named mesh of a file made by tools/blender. */
+export async function loadPieces(url: string): Promise<Kit | null> {
   try {
     const loader = new GLTFLoader()
     loader.setMeshoptDecoder(MeshoptDecoder)
-    const gltf = await loader.loadAsync(`${base}models/coast-kit.glb`)
+    const gltf = await loader.loadAsync(url)
     gltf.scene.updateMatrixWorld(true)
     const kit: Kit = new Map()
     gltf.scene.traverse((o) => {
@@ -201,13 +204,18 @@ export class Coast {
   private lamps: Vector3[] = []
   private lampLights: PointLight[] = []
   private lit: boolean
+  private clear: [number, number] | undefined
 
-  /** `foam` tints the white of the water for the time of day; `lit` puts burning lamps along the way. */
-  constructor(scene: Object3D, kit: Kit, level: Level, foam: Color, lit: boolean) {
+  /**
+   * `foam` tints the white of the water for the time of day; `lit` puts burning lamps along the way.
+   * `clear` is a stretch kept free of decoration on a stage that is not a level: there is no finish either.
+   */
+  constructor(scene: Object3D, kit: Kit, level: Level, foam: Color, lit: boolean, clear?: [number, number]) {
     this.scene = scene
     this.kit = kit
     this.level = level
     this.lit = lit
+    this.clear = clear
     this.foamEdge.uniforms.uTint.value = foam
     this.foamRing.uniforms.uTint.value = foam
     let seed = 7
@@ -216,7 +224,7 @@ export class Coast {
     for (const s of level.solids) if (s.h <= 0.6) this.pier(s); else this.quay(s)
     for (const p of level.rotten ?? []) this.stilts(p.x, p.w, p.y)
     this.water()
-    this.finish()
+    if (!clear) this.finish()
     this.flush()
     this.light()
   }
@@ -302,6 +310,7 @@ export class Coast {
     const taken: [number, number][] = []
     const free = (x: number, half: number) => taken.every(([a, b]) => x + half < a || x - half > b)
     const { goal } = this.level
+    if (this.clear) taken.push(this.clear)
     if (goal.x > x0 && goal.x < x1) taken.push([goal.x - 3, goal.x + 6])
     if (s.w >= 6) for (let x = x0 + 2.2; x < x1 - 1.5; x += 7.5) taken.push([x - 0.7, x + 0.7])
     if (s.w >= 7.5) {
@@ -317,6 +326,7 @@ export class Coast {
     if (this.lit) for (let x = x0 + 1.2; x < x1 - 0.4; x += 4.5) if (free(x, 0.3)) { this.lamp(x, top, BACK + 0.5); taken.push([x - 0.4, x + 0.4]) }
     // Plants along the back edge, vines over the front, tufts in the joints.
     for (let x = x0 + 0.5 + r() * 1.2; x < x1 - 0.4; x += 1.1 + r() * 1.6) {
+      if (this.clear && x > this.clear[0] && x < this.clear[1]) continue
       const name = ['leaves_a', 'leaves_b', 'leaves_flower'][Math.floor(r() * 3)]
       this.put(name, x, top - 0.02, BACK + 0.25 + r() * 0.35, 1.2 + r() * 0.7, r() * 6.3)
     }

@@ -627,24 +627,20 @@ def kit():
     return pieces
 
 
-def main(out):
+def export(pieces, out):
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    if not bpy.context.scene.collection.objects and bpy.context.collection is None:
-        raise SystemExit('no collection to build in')
     total = 0
-    for piece in kit():
+    for piece in pieces:
         obj = piece.build()
         total += len(obj.data.polygons)
-        print(f'{piece.name}: {len(piece.verts)} verts, {len(obj.data.polygons)} faces')
-    for obj in bpy.data.objects:
         obj.select_set(True)
     wanted = dict(filepath=out, export_format='GLB', export_yup=True, export_apply=False, export_normals=True, export_texcoords=False,
                   export_materials='NONE', export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_cameras=False,
                   export_lights=False, export_animations=False, export_skins=False, export_morph=False, export_extras=False)
     known = {p.identifier for p in bpy.ops.export_scene.gltf.get_rna_type().properties}
     bpy.ops.export_scene.gltf(**{k: v for k, v in wanted.items() if k in known})
-    print('faces in the kit:', total)
+    print(f'{len(pieces)} pieces, {total} faces')
 
 
 if __name__ == '__main__':
-    main(sys.argv[-1] if len(sys.argv) > 1 and sys.argv[-1].endswith('.glb') else '/tmp/coast-kit.glb')
+    export(kit(), sys.argv[-1])

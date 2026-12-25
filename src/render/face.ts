@@ -27,8 +27,8 @@ const MOODS: Record<Mood, [EyePose, EyePose]> = {
 }
 
 /** Eye centres in the head bone's space, measured from the painted eye whites of the Meshy model. */
-const EYES = [{ x: 0.106, y: -0.121, z: 0.152, side: 1 }, { x: -0.11, y: -0.121, z: 0.152, side: -1 }]
-const R = 0.058
+const EYES = [{ x: 0.119, y: -0.121, z: 0.136, side: 1 }, { x: -0.121, y: -0.121, z: 0.136, side: -1 }]
+const R = 0.066
 
 interface Eye { side: number; root: Group; up: Mesh; upPivot: Group; low: Mesh; pupil: Group; brow: Mesh; pose: EyePose }
 
@@ -108,6 +108,8 @@ export class Face {
   private shake = 0
 
   private head: Object3D
+  /** Under a hat the brows have less room. */
+  hat = false
 
   constructor(head: Object3D) {
     this.head = head
@@ -122,8 +124,8 @@ export class Face {
     const browG = new CapsuleGeometry(R * 0.32, R * 1.5, 4, 8)
     for (const e of EYES) {
       const root = new Group()
-      root.position.set(e.x, e.y, e.z + 0.012)
-      root.rotation.y = e.side * 0.42
+      root.position.set(e.x, e.y, e.z)
+      root.rotation.y = e.side * 0.72
       const scaled = new Group()
       scaled.scale.set(1.05, 0.86, 0.62)
       scaled.add(new Mesh(ball, white))
@@ -211,7 +213,7 @@ export class Face {
       const ly = spin ? Math.sin(spin * e.side) * 0.35 : 0
       e.pupil.position.set(lx * R, ly * R, R * 0.85)
       e.pupil.scale.setScalar(p.pupil)
-      e.brow.position.set(-e.side * R * 0.15, R * (1.05 + p.brow * 0.45), R * 0.4)
+      e.brow.position.set(-e.side * R * 0.15, R * (this.hat ? Math.min(0.85, 0.8 + p.brow * 0.2) : 1.0 + p.brow * 0.42), R * 0.4)
       e.brow.rotation.set(0, 0, Math.PI / 2 + e.side * p.ang)
     }
   }

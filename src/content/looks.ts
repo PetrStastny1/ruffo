@@ -63,6 +63,7 @@ const DAWN: Look = {
 }
 
 export const LOOKS: Record<string, Look> = {
+  home: { ...DAY, view: 1180 },
   'coast-1': DAY,
   'coast-2': { ...DAY, view: 1120 },
   'coast-3': { ...MORNING, view: 480 },
@@ -75,8 +76,3 @@ export const LOOKS: Record<string, Look> = {
   'coast-10': { ...DAWN, view: 1130, mirror: true },
 }
 export const lookOf = (id: string): Look => LOOKS[id] ?? DAY
-
-export const NAMES: Record<string, string> = {
-  'coast-1': 'Harbour Steps', 'coast-2': 'Sail Drums', 'coast-3': 'Ferry', 'coast-4': 'Rotten Planks', 'coast-5': 'Urchin Alley',
-  'coast-6': 'Lifts', 'coast-7': 'Gull Heights', 'coast-8': 'Squall', 'coast-9': 'Lantern Night', 'coast-10': 'Big Beak Bay',
-}

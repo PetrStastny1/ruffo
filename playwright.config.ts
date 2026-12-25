@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test'
 
-const port = process.env.E2E_PORT ?? '43671'
+const port = process.env.E2E_PORT ?? '43763'
 const url = `http://127.0.0.1:${port}`
 
 export default defineConfig({

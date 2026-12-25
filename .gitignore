@@ -6,3 +6,4 @@ playwright-report
 .handoff/
 .worktrees/
 submission/
+__pycache__/

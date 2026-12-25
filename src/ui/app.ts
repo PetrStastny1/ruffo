@@ -1,18 +1,16 @@
-import { DT, shellsTaken, startRun, stars, step, TUNING, type Input, type Run } from '../game/logic/run.ts'
+import { DT, revive, shellsTaken, starBits, startRun, step, TUNING, type Input, type Run } from '../game/logic/run.ts'
+import { bank, dayNumber, openLevels, starCount } from '../game/logic/rewards.ts'
+import { load, store } from '../game/storage.ts'
 import { levels } from '../content/levels.ts'
-import { NAMES } from '../content/looks.ts'
 import { World } from '../render/world.ts'
-import type { Platform } from '../platform/index.ts'
+import { detectLang, setLang, t } from '../i18n/i18n.ts'
+import type { AdHooks, Platform } from '../platform/index.ts'
 import * as sound from '../audio.ts'
+import { button, el } from './dom.ts'
+import { icon } from './icons.ts'
+import { Screens } from './screens.ts'
 
-// Screens, HUD and input for the prototype: ten coast levels in a row, touch buttons on phones, keys on a computer.
-
-const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = ''): HTMLElementTagNameMap[K] => {
-  const e = document.createElement(tag)
-  if (cls) e.className = cls
-  if (html) e.innerHTML = html
-  return e
-}
+// The run: clock, input, HUD, and what happens before and after it. Menus and cards live in screens.ts.
 
 export class App {
   private world: World
@@ -24,72 +22,112 @@ export class App {
   private prev = { x: 0, y: 0 }
   private last = 0
   private paused = false
+  /** Inside a level (not on the home quay). */
+  private playing = false
+  /** The first key or touch has come; before that the level waits. */
   private started = false
+  private chanceUsed = false
   private index = 0
+  private save = load()
   private hud: HTMLElement
-  private levelPill: HTMLElement
-  private shellCount: HTMLElement
-  private hearts: HTMLElement
-  private card: HTMLElement | null = null
-
+  private pad: HTMLElement
+  private levelPill = el('div', 'pill')
+  private shellCount = el('div', 'pill')
+  private hearts = el('div', 'pill hearts')
+  private screens: Screens
   private platform: Platform
+  private curtain = el('div', 'curtain')
 
   constructor(root: HTMLElement, platform: Platform) {
     this.platform = platform
+    setLang(this.save.lang ?? (platform.locale() ? (platform.locale()!.toLowerCase().startsWith('cs') ? 'cs' : 'en') : detectLang()))
     const canvas = el('canvas', 'stage')
     root.appendChild(canvas)
     this.world = new World(canvas)
-    // ?level=3 opens the third level.
-    this.index = Math.min(levels.length, Math.max(1, Number(new URLSearchParams(location.search).get('level')) || 1)) - 1
-    this.run = startRun(levels[this.index])
-    this.prev = { x: this.run.ruffo.x, y: this.run.ruffo.y }
-    void this.world.build(this.run)
+    this.run = this.world.homeRun
     this.world.onGrumble = () => sound.grumble()
-    void this.world.loadRuffo(`${import.meta.env.BASE_URL}models/ruffo.glb`)
 
     this.hud = el('div', 'hud')
-    this.levelPill = el('div', 'pill', '')
-    this.shellCount = el('div', 'pill', '')
-    this.hearts = el('div', 'pill hearts', '')
-    const pause = el('button', 'btn round', '❚❚')
-    pause.setAttribute('aria-label', 'Pause')
-    pause.addEventListener('click', () => this.togglePause())
     const left = el('div', 'hud-left')
     left.append(this.levelPill, this.shellCount, this.hearts)
-    this.hud.append(left, pause)
-    root.appendChild(this.hud)
-    root.appendChild(this.touchControls())
-    this.updateHud()
+    this.hud.append(left, button('round quiet', icon('pause', 22), () => this.togglePause(), t('pause')))
+    this.pad = this.touchControls()
+    root.append(this.hud, this.pad, this.curtain)
+    this.screens = new Screens(root, {
+      save: this.save, platform, world: this.world,
+      play: (i) => void this.play(i),
+      home: () => void this.home(),
+      today: () => dayNumber(Date.now(), new Date().getTimezoneOffset()),
+      soundChanged: () => this.applySound(),
+      reward: () => this.platform.rewarded(this.adHooks),
+    })
+    this.applySound()
+    platform.onForcedMuteChange(() => this.applySound())
+    this.showHud(false)
 
     addEventListener('resize', () => this.resize())
     this.resize()
     addEventListener('keydown', (e) => {
       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(e.key)) e.preventDefault()
-      if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') { this.togglePause(); return }
+      if (e.key === 'Escape' || (this.playing && (e.key === 'p' || e.key === 'P'))) {
+        if (this.playing) this.togglePause()
+        else this.screens.escape()
+        return
+      }
+      if (e.key === 'Enter' && !(document.activeElement instanceof HTMLButtonElement)) document.querySelector<HTMLButtonElement>('.card .btn.wide, .screen.title .btn.big')?.click()
+      // The pause button keeps the focus after a click; the space bar has to jump, not press it again.
+      if (this.playing && !this.paused && !this.run.done && !this.run.over) (document.activeElement as HTMLElement | null)?.blur()
       this.keys.add(e.key.toLowerCase())
       this.begin()
     })
     addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()))
+    addEventListener('blur', () => this.keys.clear())
     document.addEventListener('visibilitychange', () => {
       sound.setHidden(document.hidden)
-      if (document.hidden && !this.paused && !this.run.done) this.togglePause()
+      if (document.hidden && this.playing && !this.paused) this.togglePause()
     })
     // For tools/film.ts and other development scripts: the run, the scene, and a clock that only moves when told.
     if (import.meta.env.DEV) {
       (window as unknown as { ruffo: unknown }).ruffo = {
-        run: () => this.run, input: this.input, world: this.world,
+        run: () => this.run, input: this.input, world: this.world, save: this.save,
         film: (script: Input[]) => { this.script = script; this.started = true; this.byHand = true },
         advance: (dt: number) => { this.seen = []; this.advance(dt); return this.seen },
       }
     }
-    requestAnimationFrame((t) => this.loop(t))
+    void this.open()
+    requestAnimationFrame((n) => this.loop(n))
+  }
+
+  private async open(): Promise<void> {
+    await this.world.loadRuffo(`${import.meta.env.BASE_URL}models/ruffo.glb`)
+    this.world.dress(this.save.wearing)
+    // ?level=3 opens a level directly, in development and in shared links to the preview.
+    const asked = Math.floor(Number(new URLSearchParams(location.search).get('level')))
+    if (asked >= 1 && asked <= levels.length) await this.play(asked - 1)
+    else {
+      await this.home()
+    }
+    this.curtain.classList.add('open')
+  }
+
+  private get adHooks(): AdHooks {
+    return { started: () => sound.setHidden(true), ended: () => sound.setHidden(document.hidden) }
+  }
+
+  private applySound(): void {
+    sound.configure({ sound: this.save.sound, music: this.save.music, muted: this.platform.forcedMute() })
+  }
+
+  private showHud(on: boolean): void {
+    this.hud.hidden = !on
+    this.pad.hidden = !on
   }
 
   private touchControls(): HTMLElement {
     const pad = el('div', 'pad')
-    const mk = (cls: string, label: string, key: keyof typeof this.touch) => {
-      const b = el('button', `tbtn ${cls}`, label)
-      b.setAttribute('aria-label', key)
+    const mk = (cls: string, html: string, key: keyof typeof this.touch) => {
+      const b = el('button', `tbtn ${cls}`, html)
+      b.setAttribute('aria-label', t(key))
       // Pointer capture keeps the button held while the thumb slides a little off it.
       b.addEventListener('pointerdown', (e) => {
         e.preventDefault()
@@ -102,16 +140,16 @@ export class App {
       return b
     }
     const left = el('div', 'pad-left')
-    left.append(mk('dir', '◀', 'left'), mk('dir', '▶', 'right'))
+    left.append(mk('dir', icon('back', 34), 'left'), mk('dir', icon('forth', 34), 'right'))
     const right = el('div', 'pad-right')
-    right.append(mk('peck', '<svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true"><path d="M6 16 Q20 8 36 18 Q22 30 6 24 Z" fill="#ffd24a" stroke="#5a3200" stroke-width="2.5" stroke-linejoin="round"/><path d="M8 20 Q22 19 34 18" stroke="#5a3200" stroke-width="2" fill="none"/></svg>', 'peck'), mk('jump', '⤒', 'jump'))
+    right.append(mk('peck', icon('peck', 42), 'peck'), mk('jump', icon('jump', 42), 'jump'))
     pad.append(left, right)
     return pad
   }
 
   private begin(): void {
     sound.unlock()
-    if (!this.started) {
+    if (this.playing && !this.started && !this.paused) {
       this.started = true
       this.platform.gameplayStart()
     }
@@ -119,6 +157,7 @@ export class App {
 
   private resize(): void {
     this.world.resize(innerWidth, innerHeight)
+    this.screens?.frame()
   }
 
   private script: Input[] | null = null
@@ -134,16 +173,17 @@ export class App {
     this.input.peck = this.touch.peck || k.has('x') || k.has('j') || k.has('k') || k.has('shift')
   }
 
-  private loop(t: number): void {
-    const dt = Math.min(0.1, (t - (this.last || t)) / 1000)
-    this.last = t
+  private loop(now: number): void {
+    const dt = Math.min(0.1, (now - (this.last || now)) / 1000)
+    this.last = now
     if (!this.byHand) this.advance(dt)
     requestAnimationFrame((n) => this.loop(n))
   }
 
   /** Let time pass: whole rule ticks, then one picture. */
   private advance(dt: number): void {
-    if (!this.paused && this.started && !this.run.done && !this.run.over) {
+    const moving = this.playing && !this.paused && this.started && !this.run.done
+    if (moving) {
       this.acc += dt
       while (this.acc >= DT) {
         this.acc -= DT
@@ -172,94 +212,104 @@ export class App {
     }
     // Blend between the last two ticks; a jump of more than 2 (a splash back to a checkpoint) is not blended.
     const r = this.run.ruffo
-    const a = this.started && !this.paused && !this.run.done && !this.run.over ? this.acc / DT : 1
+    const a = moving && !this.run.done ? this.acc / DT : 1
     const far = Math.abs(r.x - this.prev.x) > 2 || Math.abs(r.y - this.prev.y) > 2
-    const at = far ? r : { x: this.prev.x + (r.x - this.prev.x) * a, y: this.prev.y + (r.y - this.prev.y) * a }
+    const at = far || !this.playing ? r : { x: this.prev.x + (r.x - this.prev.x) * a, y: this.prev.y + (r.y - this.prev.y) * a }
     this.world.frame(this.run, this.paused ? 0 : dt, at, this.run.ticks - 1 + a)
   }
 
   private updateHud(): void {
     this.levelPill.textContent = String(this.index + 1)
-    this.shellCount.innerHTML = `<span class="shell-ico">🐚</span> ${shellsTaken(this.run)} / ${this.run.level.shells.length}`
-    this.hearts.innerHTML = Array.from({ length: TUNING.hearts }, (_, i) => `<span class="heart${i < this.run.ruffo.hearts ? '' : ' lost'}">♥</span>`).join('')
+    this.shellCount.innerHTML = `${icon('shell', 24)}<b>${shellsTaken(this.run)}/${this.run.level.shells.length}</b>`
+    this.hearts.innerHTML = Array.from({ length: TUNING.hearts }, (_, i) => `<span class="heart${i < this.run.ruffo.hearts ? '' : ' lost'}">${icon('heart', 22)}</span>`).join('')
   }
 
   private togglePause(): void {
-    if (this.run.done || this.run.over) return
+    if (!this.playing || this.run.done || this.run.over) return
     this.paused = !this.paused
     if (this.paused) {
-      this.platform.gameplayStop()
-      this.showCard('Paused', [['Resume', () => this.togglePause()], ['Restart', () => this.restart()]], '', true)
+      if (this.started) this.platform.gameplayStop()
+      this.screens.pause(this.index, () => this.togglePause(), () => this.again())
     } else {
-      this.closeCard()
+      this.screens.closeModal()
       if (this.started) this.platform.gameplayStart()
     }
+  }
+
+  /** Later, unless the player has left this run in the meantime. */
+  private after(ms: number, then: () => void): void {
+    const { run } = this
+    setTimeout(() => { if (this.run === run && this.playing) then() }, ms)
   }
 
   private win(): void {
     sound.win()
     this.platform.gameplayStop()
-    const s = stars(this.run)
+    const { run, index } = this
+    const bits = starBits(run)
+    const { newStars } = bank(this.save, run.level.id, shellsTaken(run), bits)
+    store(this.save)
+    if (starCount(bits) === 3) this.platform.happytime()
     // Let the confetti and the trophy have their moment first.
-    setTimeout(() => this.showCard(`${'★'.repeat(s)}${'☆'.repeat(3 - s)}`, this.index + 1 < levels.length
-      ? [['Next level', () => this.go(this.index + 1)], ['Play again', () => this.restart()]]
-      : [['Play again', () => this.restart()]], `Shells ${shellsTaken(this.run)} / ${this.run.level.shells.length} · falls ${this.run.splashes}`), 1800)
+    this.after(1800, () => this.screens.result({ index, shells: shellsTaken(run), of: run.level.shells.length, bits, newStars, again: () => void this.withBreak(() => this.again()) }))
   }
 
-  /** All hearts gone: Ruffo sulks, then the level starts again from the beginning. */
+  /** All hearts gone: Ruffo sulks; a second chance once per run, or the level from the beginning. */
   private gameOver(): void {
     this.platform.gameplayStop()
     this.world.mood('dizzy', 99)
-    setTimeout(() => this.showCard('Out of hearts', [['Try again', () => this.restart()]], `Shells ${shellsTaken(this.run)} / ${this.run.level.shells.length}`), 1300)
+    this.after(1300, () => this.screens.out(shellsTaken(this.run), this.chanceUsed ? 'none' : 'offer', () => {
+      this.chanceUsed = true
+      this.screens.closeModal()
+      revive(this.run)
+      this.prev = { x: this.run.ruffo.x, y: this.run.ruffo.y }
+      this.world.calm()
+      this.updateHud()
+      this.platform.gameplayStart()
+    }, () => void this.withBreak(() => this.again())))
   }
 
-  /** Open another level. */
-  private go(index: number): void {
+  /** A portal may put an ad between two runs. */
+  private async withBreak(then: () => void): Promise<void> {
+    if (this.platform.adsEnabled) await this.platform.midgame(this.adHooks)
+    then()
+  }
+
+  private async play(index: number): Promise<void> {
+    if (index >= openLevels(this.save, levels.map((l) => l.id)) && !new URLSearchParams(location.search).has('level')) return
+    // Straight from one level into the next is the natural break.
+    if (this.playing && this.platform.adsEnabled) await this.platform.midgame(this.adHooks)
     this.index = index
     this.run = startRun(levels[index])
-    void this.world.build(this.run)
-    this.restart()
+    await this.world.build(this.run)
+    this.screens.clear()
+    this.playing = true
+    this.showHud(true)
+    this.fresh()
   }
 
-  private restart(): void {
-    this.closeCard()
-    this.paused = false
+  private again(): void {
+    this.screens.closeModal()
     this.run = startRun(levels[this.index])
-    this.prev = { x: this.run.ruffo.x, y: this.run.ruffo.y }
     this.world.reset(this.run)
+    this.fresh()
+  }
+
+  private fresh(): void {
+    this.paused = false
+    this.started = false
+    this.chanceUsed = false
+    this.acc = 0
+    this.prev = { x: this.run.ruffo.x, y: this.run.ruffo.y }
     this.updateHud()
-    this.platform.gameplayStart()
   }
 
-  private showCard(title: string, buttons: [string, () => void][], note = '', pick = false): void {
-    this.closeCard()
-    const shade = el('div', 'shade')
-    const card = el('div', 'card')
-    card.appendChild(el('h2', '', title))
-    if (note) card.appendChild(el('p', 'note', note))
-    for (const [label, fn] of buttons) {
-      const b = el('button', 'btn wide', label)
-      b.addEventListener('click', fn)
-      card.appendChild(b)
-    }
-    if (pick) {
-      // A plain level picker for trying things out, until there is a real map.
-      const row = el('div', 'levels')
-      levels.forEach((l, i) => {
-        const b = el('button', `btn level${i === this.index ? ' now' : ''}`, String(i + 1))
-        b.setAttribute('aria-label', `Level ${i + 1}: ${NAMES[l.id]}`)
-        b.addEventListener('click', () => this.go(i))
-        row.appendChild(b)
-      })
-      card.appendChild(row)
-    }
-    shade.appendChild(card)
-    document.getElementById('app')!.appendChild(shade)
-    this.card = shade
-  }
-
-  private closeCard(): void {
-    this.card?.remove()
-    this.card = null
+  private async home(): Promise<void> {
+    this.playing = false
+    this.paused = false
+    this.showHud(false)
+    this.run = this.world.homeRun
+    this.screens.title()
+    await this.world.goHome(this.screens.statueStage)
   }
 }

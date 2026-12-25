@@ -184,6 +184,11 @@ function hit(r: Ruffo, fromX: number, events: Event[]): void {
   events.push({ type: 'hurt' })
 }
 
+function toCheckpoint(run: Run): void {
+  const at = run.checkpoint >= 0 ? run.level.checkpoints[run.checkpoint] : run.level.start
+  Object.assign(run.ruffo, { x: at.x, y: at.y, vx: 0, vy: 0, onGround: false, flapped: false, rising: false, peck: 0, hurt: TUNING.hurtTime, riding: -1 })
+}
+
 /** One tick. Returns what happened, for sound and effects. */
 export function step(run: Run, input: Input): Event[] {
   const events: Event[] = []
@@ -375,10 +380,7 @@ export function step(run: Run, input: Input): Event[] {
     run.splashes++
     r.hearts--
     events.push({ type: 'splash' })
-    if (r.hearts > 0) {
-      const at = run.checkpoint >= 0 ? L.checkpoints[run.checkpoint] : L.start
-      Object.assign(r, { x: at.x, y: at.y, vx: 0, vy: 0, onGround: false, flapped: false, rising: false, peck: 0, hurt: TUNING.hurtTime, riding: -1 })
-    }
+    if (r.hearts > 0) toCheckpoint(run)
   }
   if (r.hearts <= 0) {
     r.hearts = 0
@@ -417,8 +419,16 @@ export function shellsTaken(run: Run): number {
   return run.taken.filter(Boolean).length
 }
 
-/** 1–3 stars: finishing gives one; all shells and never falling into the sea give the rest. */
-export function stars(run: Run): number {
+/** The stars this run earned, as bits: 1 = finished, 2 = every shell, 4 = never fell into the sea. */
+export function starBits(run: Run): number {
   if (!run.done) return 0
-  return 1 + (shellsTaken(run) === run.level.shells.length ? 1 : 0) + (run.splashes === 0 ? 1 : 0)
+  return 1 | (shellsTaken(run) === run.level.shells.length ? 2 : 0) | (run.splashes === 0 ? 4 : 0)
+}
+
+/** A second chance after the last heart: back on the last checkpoint with full hearts. */
+export function revive(run: Run): void {
+  if (!run.over) return
+  run.over = false
+  run.ruffo.hearts = TUNING.hearts
+  toCheckpoint(run)
 }

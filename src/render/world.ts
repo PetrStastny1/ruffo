@@ -6,12 +6,16 @@ import {
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
-import { TUNING, type Box, type Run } from '../game/logic/run.ts'
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js'
+import { startRun, TUNING, type Box, type Level, type Run } from '../game/logic/run.ts'
+import { Statue } from './statue.ts'
 import { loadProps, place, type Prop, type PropName } from './props.ts'
 import { Actors } from './actors.ts'
 import { Face, type Mood } from './face.ts'
 import { Coast, loadKit, type Kit } from './coast.ts'
 import { Gadgets } from './gadgets.ts'
+import { loadAccessories, Wardrobe } from './accessories.ts'
+import type { Wearing } from '../game/logic/rewards.ts'
 import { Backdrop } from './backdrop.ts'
 import { lookOf, type Look } from '../content/looks.ts'
 
@@ -66,6 +70,25 @@ void main(){
   gl_FragColor = vec4(col, 1.0 - smoothstep(0.55, 1.0, d));
 }`
 
+/** Where Ruffo lives between levels: a quay with room for his statue. */
+const HOME: Level = {
+  id: 'home', solids: [{ x: 0, y: -1, w: 22, h: 2 }], shells: [], start: { x: 7, y: 1 }, checkpoints: [], goal: { x: -99, y: 0 }, waterY: 0, length: 22,
+}
+const STATUE_X = 10.6
+
+/** What each home view shows: the middle and the size of the subject in the world. The free part of the screen is measured by screens.ts. */
+interface Subject { x: number; y: number; w: number; h: number; turn: number }
+export type HomeView = 'title' | 'map' | 'shop'
+/** The part of the screen the menus leave free, in fractions from the top left corner. */
+export interface Room { x0: number; y0: number; x1: number; y1: number }
+const SUBJECTS: Record<HomeView, Subject> = {
+  title: { x: 9.1, y: 3.1, w: 6.4, h: 4.9, turn: 0.05 },
+  map: { x: STATUE_X, y: 3.4, w: 3.6, h: 5.4, turn: 0.1 },
+  shop: { x: 7.05, y: 2.4, w: 2.4, h: 3.1, turn: -0.1 },
+}
+/** On a tall screen the title has room for Ruffo alone. */
+const TITLE_TALL: Subject = { x: 7, y: 2.4, w: 2.6, h: 3.2, turn: 0.05 }
+
 export class World {
   readonly renderer: WebGLRenderer
   readonly scene = new Scene()
@@ -85,6 +108,8 @@ export class World {
   private squash = 0
   private flapT = 0
   private face: Face | null = null
+  private wardrobe: Wardrobe | null = null
+  private wearing: Wearing = { hat: null, eyes: null, neck: null }
   private idleT = 0
   private coast: Coast | null = null
   private gadgets: Gadgets | null = null
@@ -96,6 +121,15 @@ export class World {
   private stage = new Group()
   private files: Promise<[Partial<Record<PropName, Prop>>, Kit | null]>
   private rain: LineSegments | null = null
+  /** The bare model and its idle clip, for the statue. */
+  private figure: { model: Object3D; idle?: AnimationClip } | null = null
+  private statue: Statue | null = null
+  private statueStage = 0
+  private view: HomeView | null = null
+  private room: Room = { x0: 0, y0: 0, x1: 1, y1: 1 }
+  private homeTurn = -0.5
+  private eye = { x: 0, y: 0, dist: 0, turn: 0, cx: 0.5, cy: 0.5 }
+  readonly homeRun: Run = startRun(HOME)
   /** Called when Ruffo has been left standing around long enough to grumble. */
   onGrumble: () => void = () => {}
 
@@ -104,6 +138,7 @@ export class World {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
     this.renderer.toneMapping = ACESFilmicToneMapping
     this.renderer.shadowMap.enabled = true
+    this.renderer.localClippingEnabled = true
     this.scene.background = new Color('#5aa5e0')
     this.scene.fog = new Fog('#a9d8f0', 30, 90)
     this.renderer.toneMappingExposure = 0.95
@@ -138,7 +173,7 @@ export class World {
   private sunLight: DirectionalLight
 
   /** Light, sea and sky for the level's time of day. */
-  private dress(look: Look, startX: number): void {
+  private setLook(look: Look, startX: number): void {
     this.look = look
     this.backdrop.set(look, startX)
     const land = new Vector3(...look.land)
@@ -183,15 +218,19 @@ export class World {
     this.shells = []
     this.trophy = null
     this.reset(run)
-    this.dress(lookOf(run.level.id), run.level.start.x)
+    this.setLook(lookOf(run.level.id), run.level.start.x)
+    if (run !== this.homeRun) this.view = null
+    this.statue = null
+    this.camera.clearViewOffset()
     this.camX = run.level.start.x
     this.camY = 3
     this.lead = 0
     const stone = new MeshStandardMaterial({ map: stoneTexture(), roughness: 0.9 })
     const grass = new MeshStandardMaterial({ color: '#7cc24a', roughness: 0.8 })
     const wood = new MeshStandardMaterial({ color: '#9a6a3c', roughness: 0.85 })
+    const home = run === this.homeRun
     const foam = new Color(1, 1, 1).lerp(new Color(...this.look.land), 0.8)
-    this.coast = kit ? new Coast(this.stage, kit, run.level, foam, !!this.look.night) : null
+    this.coast = kit ? new Coast(this.stage, kit, run.level, foam, !!this.look.night, home ? [STATUE_X - 2.6, STATUE_X + 2.6] : undefined) : null
     this.gadgets = kit ? new Gadgets(this.stage, kit, run) : null
     for (const s of run.level.solids) {
       if (!kit) this.addSolid(s, stone, grass, wood)
@@ -220,8 +259,41 @@ export class World {
       this.stage.add(g)
       this.shells.push(g)
     }
-    this.buildGoal(run.level.goal.x, run.level.goal.y, wood, props.shell)
+    if (home) {
+      this.statue = new Statue(STATUE_X, 1, -0.75, this.figure?.model ?? null, this.figure?.idle, kit)
+      this.statue.set(this.statueStage, true)
+      this.stage.add(this.statue.group)
+    } else this.buildGoal(run.level.goal.x, run.level.goal.y, wood, props.shell)
     this.actors.build(this.stage, run, props)
+  }
+
+  /** Back to the quay at home; what the camera looks at comes from lookAt(). */
+  async goHome(statueStage: number): Promise<void> {
+    this.statueStage = statueStage
+    this.homeRun.ruffo.onGround = true
+    await this.build(this.homeRun)
+    if (this.view) this.placeEye(1)
+  }
+
+  lookAt(view: HomeView, room: Room): void { this.view = view; this.room = room }
+  /** Let the statue grow to a new stage while the camera watches. */
+  growStatue(stage: number): void { this.statueStage = stage; this.statue?.set(stage) }
+
+  /** Glide towards the current home shot; k = 1 jumps there. */
+  private placeEye(k: number): void {
+    const s = this.view === 'title' && this.camera.aspect < 1 ? TITLE_TALL : SUBJECTS[this.view!]
+    const { x0, y0, x1, y1 } = this.room
+    // As close as the subject fits into the free part of the screen, and no closer than a portrait.
+    const half = Math.tan((this.camera.fov * Math.PI) / 360) * 2
+    const dist = Math.max(4, s.h / (half * (y1 - y0)), s.w / (half * this.camera.aspect * (x1 - x0)))
+    const want = { x: s.x, y: s.y, dist, turn: s.turn, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 }
+    for (const key of Object.keys(want) as (keyof typeof want)[]) this.eye[key] += (want[key] - this.eye[key]) * k
+    const e = this.eye
+    this.camera.position.set(e.x + Math.sin(e.turn) * e.dist, e.y + 0.35, Math.cos(e.turn) * e.dist)
+    this.camera.lookAt(e.x, e.y, 0)
+    // (setViewOffset also takes the aspect from these numbers, so they have to be the real size.)
+    const w = this.renderer.domElement.width, h = this.renderer.domElement.height
+    this.camera.setViewOffset(w, h, (0.5 - e.cx) * w, (0.5 - e.cy) * h, w, h)
   }
 
   /** The finish: a bunting arch with a life ring, and behind it Ruffo's trophy, a giant golden shell on a pedestal. */
@@ -391,6 +463,7 @@ export class World {
       m.traverse((o) => { if ((o as Mesh).isMesh) { o.castShadow = true; (o as Mesh).frustumCulled = false } })
       // Fit to Ruffo's height in the rules, feet at 0, facing +x.
       m.updateMatrixWorld(true)
+      this.figure = { model: cloneSkinned(m), idle: gltf.animations.find((c) => c.name.toLowerCase() === 'idle') }
       const box = new Box3().setFromObject(m)
       const h = box.max.y - box.min.y
       const s = (TUNING.height * 1.15) / h
@@ -405,6 +478,11 @@ export class World {
       let head: Object3D | undefined
       m.traverse((o) => { if ((o as { isBone?: boolean }).isBone && /head$/i.test(o.name)) head = o })
       if (head) this.face = new Face(head)
+      const things = await loadAccessories(import.meta.env.BASE_URL)
+      if (things) {
+        this.wardrobe = new Wardrobe(m, things)
+        this.wardrobe.dress(this.wearing)
+      }
       if (gltf.animations.length) {
         this.mixer = new AnimationMixer(m)
         for (const clip of gltf.animations) this.actions.set(clip.name.toLowerCase(), this.mixer.clipAction(clip as AnimationClip))
@@ -445,6 +523,13 @@ export class World {
   flap(): void { this.flapT = 0.35 }
   drum(index: number): void { this.gadgets?.drum(index); this.squash = 0.3 }
   drop(index: number): void { this.gadgets?.drop(index) }
+  /** What Ruffo has on. */
+  dress(wearing: Wearing): void {
+    this.wearing = { ...wearing }
+    this.wardrobe?.dress(this.wearing)
+  }
+  /** Back to his usual face after a second chance. */
+  calm(): void { this.face?.clear() }
   /** Ruffo pulls a face (see face.ts). */
   mood(m: Mood, seconds = 0.9): void { this.face?.set(m, seconds) }
   land(speed: number): void { this.squash = Math.min(0.35, speed / 40) }
@@ -474,10 +559,17 @@ export class World {
     else if (Math.abs(r.vx) > 0.5) this.play('run')
     else this.play('idle')
     this.mixer?.update(dt)
+    this.wardrobe?.update()
+    if (this.face) this.face.hat = this.wardrobe?.hatOn ?? false
     // Left standing around, Ruffo loses his patience: a temper, a grumble, a stamp.
     if (r.onGround && Math.abs(r.vx) < 0.1 && !run.done && !run.over && dt > 0) {
       this.idleT += dt
-      if (this.idleT > 6) { this.idleT = 0; this.mood('angry', 1.8); this.onGrumble() }
+      if (this.idleT > 6) {
+        this.idleT = 0
+        // At home he only admires himself.
+        if (this.view) this.mood('smug', 1.6)
+        else { this.mood('angry', 1.8); this.onGrumble() }
+      }
     } else this.idleT = 0
     this.face?.rest(run.done ? 'laugh' : run.over ? 'dizzy' : 'grumpy')
     this.face?.update(dt)
@@ -499,6 +591,20 @@ export class World {
       c.m.rotation.x += c.spin.x * dt * 3
       c.m.rotation.y += c.spin.y * dt * 3
       c.m.position.x += Math.sin(this.time * 3 + c.spin.y) * dt * 0.5
+    }
+    this.statue?.frame(dt)
+    if (this.view) {
+      // At home Ruffo stands half turned to the player and shows himself off.
+      const turn = this.view === 'shop' ? -0.75 + Math.sin(this.time * 0.6) * 0.55 : this.view === 'map' ? 0.25 : -0.5
+      this.homeTurn += (turn - this.homeTurn) * Math.min(1, dt * 4)
+      this.ruffo.rotation.y = this.homeTurn
+      this.placeEye(Math.min(1, dt * 4.5))
+      this.camX = this.eye.x
+      this.backdrop.frame(this.camera.position.x, this.camera.position.y, this.camera.position.z, this.time)
+      this.sunLight.position.copy(this.sunFrom).setX(this.eye.x + this.sunFrom.x)
+      this.sunLight.target.position.set(this.eye.x, 0, 0)
+      this.renderer.render(this.scene, this.camera)
+      return
     }
     // Camera: follows with a lead in the running direction; rises only when Ruffo climbs.
     const portrait = this.camera.aspect < 1

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { startRun, step, stars, shellHidden, TUNING, type Level } from './run.ts'
+import { revive, startRun, starBits, step, shellHidden, TUNING, type Level } from './run.ts'
 import { solve } from './bot.ts'
 import { levels } from '../../content/levels.ts'
 
@@ -62,7 +62,7 @@ test('the sea costs a heart and puts Ruffo back; shells and the goal give stars'
   run.ruffo.x = 19.9; run.ruffo.y = 1
   for (let i = 0; i < 5; i++) step(run, right)
   assert.equal(run.done, true)
-  assert.equal(stars(run), 2)
+  assert.equal(starBits(run), 1 | 2, 'finished with every shell, but wet')
 })
 
 test('walls stop Ruffo', () => {
@@ -129,6 +129,20 @@ test('falling into the sea with the last heart ends the level too; hearts never 
   assert.equal(run.over, true)
   assert.ok(ev.some((e) => e.type === 'splash') && ev.some((e) => e.type === 'gameover'))
   assert.equal(run.ruffo.hearts, 0)
+})
+
+test('a second chance goes on from the last checkpoint with full hearts and keeps the shells', () => {
+  const run = startRun({ ...flat, checkpoints: [{ x: 6, y: 1 }] })
+  assert.equal((revive(run), run.over), false)
+  run.ruffo.hearts = 1
+  for (let i = 0; i < 400 && !run.over; i++) step(run, right)
+  assert.equal(run.over, true)
+  revive(run)
+  assert.equal(run.over, false)
+  assert.equal(run.ruffo.hearts, TUNING.hearts)
+  assert.equal(run.ruffo.x, 6)
+  assert.equal(run.taken[0], true)
+  assert.ok(!step(run, idle).some((e) => e.type === 'gameover'))
 })
 
 test('the bill knocks out a crab ahead and breaks a crate, freeing its shell', () => {

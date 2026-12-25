@@ -7,6 +7,10 @@ let ctx: AudioContext | null = null
 let master: GainNode | null = null
 let musicBus: GainNode | null = null
 let hidden = false
+/** The player's switches, and the portal's own mute on top of them. */
+let prefs = { sound: true, music: true, muted: false }
+/** Everything but the music. */
+let effects: GainNode | null = null
 let musicSrc: AudioBufferSourceNode | null = null
 let voice: AudioBufferSourceNode | null = null
 
@@ -35,11 +39,20 @@ export function unlock(): void {
   ctx = new AudioContext()
   master = ctx.createGain()
   master.gain.value = 0.8
+  effects = ctx.createGain()
+  effects.connect(master)
   musicBus = ctx.createGain()
-  musicBus.gain.value = 0.3
   musicBus.connect(master)
   master.connect(ctx.destination)
+  configure(prefs)
   void load()
+}
+
+export function configure(p: { sound: boolean; music: boolean; muted: boolean }): void {
+  prefs = { ...p }
+  if (master) master.gain.value = prefs.muted ? 0 : 0.8
+  if (effects) effects.gain.value = prefs.sound ? 1 : 0
+  if (musicBus) musicBus.gain.value = prefs.music ? 0.3 : 0
 }
 
 export function setHidden(h: boolean): void {
@@ -66,7 +79,7 @@ function play(n: Name, vol = 1, rate = 1): AudioBufferSourceNode | null {
   s.buffer = b
   s.playbackRate.value = rate
   g.gain.value = vol
-  s.connect(g).connect(master)
+  s.connect(g).connect(effects!)
   s.start()
   return s
 }
@@ -90,7 +103,7 @@ function tone(freq: number, to: number, dur: number, type: OscillatorType = 'squ
   o.frequency.exponentialRampToValueAtTime(to, t + dur)
   g.gain.setValueAtTime(vol, t)
   g.gain.exponentialRampToValueAtTime(0.001, t + dur)
-  o.connect(g).connect(master)
+  o.connect(g).connect(effects!)
   o.start(t)
   o.stop(t + dur)
 }
@@ -115,3 +128,7 @@ export const drum = () => { tone(150, 420, 0.22, 'triangle', 0.3); setTimeout(()
 /** A rotten plank cracks, then lets go. */
 export const crack = () => { if (!sample('clack1', 0.55, 1.35)) tone(900, 300, 0.05, 'square', 0.1) }
 export const rot = () => { if (!sample('clack0', 0.7, 0.8)) tone(200, 70, 0.2, 'sawtooth', 0.12) }
+/** Menus: a tap, something bought, a chest or a new piece of the statue. */
+export const tap = () => tone(520, 700, 0.05, 'triangle', 0.12)
+export const bought = () => { sample('shell', 0.6); say('laugh', 0.7) }
+export const fanfare = () => [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, f, 0.2, 'triangle', 0.14), i * 90))
