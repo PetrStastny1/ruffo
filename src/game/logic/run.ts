@@ -19,6 +19,18 @@ export const TUNING = {
   buffer: 0.12,
   width: 0.8,
   height: 1.7,
+  /** The bill: a short lunge forward that knocks out crabs and gulls and breaks crates. */
+  peckTime: 0.22,
+  peckSpeed: 11,
+  peckCooldown: 0.45,
+  peckReach: 1.0,
+  /** Landing on an enemy's head bounces Ruffo up. */
+  stompBounce: 11,
+  hearts: 3,
+  hurtTime: 1.2,
+  knockback: 7,
+  crabSpeed: 1.6,
+  gullSpeed: 2.6,
 }
 
 export interface Box { x: number; y: number; w: number; h: number }
@@ -32,16 +44,27 @@ export interface Level {
   /** Checkpoints along x; falling in the water puts Ruffo back on the last one passed. */
   checkpoints: { x: number; y: number }[]
   goal: { x: number; y: number }
+  /** Crabs scuttle along the ground between x0 and x1; gulls glide between x0 and x1 at height y. */
+  enemies?: EnemySpec[]
+  /** Wooden crates: solid until pecked; a crate may hold a shell (index into shells, hidden until it breaks). */
+  crates?: { x: number; y: number; shell?: number }[]
   /** Below this height Ruffo is in the sea. */
   waterY: number
   length: number
 }
 
+export interface EnemySpec { kind: 'crab' | 'gull'; x0: number; x1: number; y: number }
+
 export interface Input {
   left: boolean
   right: boolean
   jump: boolean
+  /** The bill. */
+  peck?: boolean
 }
+
+export interface Enemy { kind: 'crab' | 'gull'; x: number; y: number; dir: 1 | -1; alive: boolean; x0: number; x1: number; baseY: number; phase: number }
+export interface Crate { x: number; y: number; broken: boolean; shell?: number }
 
 export interface Ruffo {
   x: number
@@ -56,9 +79,17 @@ export interface Ruffo {
   /** The jump button was down last tick (for edges). */
   held: boolean
   rising: boolean
+  /** Seconds left of the current peck, and until the next one. */
+  peck: number
+  peckCool: number
+  peckHeld: boolean
+  hearts: number
+  /** Seconds of blinking after a hit, when nothing can hurt Ruffo. */
+  hurt: number
 }
 
 export type Event = { type: 'jump' } | { type: 'flap' } | { type: 'land'; speed: number } | { type: 'shell'; index: number } | { type: 'splash' } | { type: 'goal' }
+  | { type: 'peck' } | { type: 'stomp'; index: number } | { type: 'bonk'; index: number } | { type: 'crate'; index: number } | { type: 'hurt' } | { type: 'knockout' }
 
 export interface Run {
   level: Level
@@ -68,21 +99,38 @@ export interface Run {
   splashes: number
   ticks: number
   done: boolean
+  enemies: Enemy[]
+  crates: Crate[]
 }
 
 export function startRun(level: Level): Run {
   return {
     level,
-    ruffo: { x: level.start.x, y: level.start.y, vx: 0, vy: 0, onGround: false, facing: 1, coyote: 0, buffer: 0, flapped: false, held: false, rising: false },
+    ruffo: {
+      x: level.start.x, y: level.start.y, vx: 0, vy: 0, onGround: false, facing: 1, coyote: 0, buffer: 0, flapped: false, held: false, rising: false,
+      peck: 0, peckCool: 0, peckHeld: false, hearts: TUNING.hearts, hurt: 0,
+    },
     taken: level.shells.map(() => false),
     checkpoint: -1,
     splashes: 0,
     ticks: 0,
     done: false,
+    enemies: (level.enemies ?? []).map((e, i) => ({ kind: e.kind, x: (e.x0 + e.x1) / 2, y: e.y, dir: i % 2 ? -1 : 1, alive: true, x0: e.x0, x1: e.x1, baseY: e.y, phase: i * 1.7 })),
+    crates: (level.crates ?? []).map((c) => ({ x: c.x, y: c.y, broken: false, shell: c.shell })),
   }
 }
 
 const overlaps = (a: Box, b: Box) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
+
+/** A crate is a 1 × 1 box with its bottom-left corner at x, y. */
+const crateBox = (c: Crate): Box => ({ x: c.x, y: c.y, w: 1, h: 1 })
+/** Enemy hit boxes: a low wide crab, a gull with its body at y. */
+export const enemyBox = (e: Enemy): Box => (e.kind === 'crab' ? { x: e.x - 0.5, y: e.y, w: 1, h: 0.7 } : { x: e.x - 0.55, y: e.y - 0.3, w: 1.1, h: 0.6 })
+
+/** Is the shell at this index hidden inside an unbroken crate? */
+export function shellHidden(run: Run, index: number): boolean {
+  return run.crates.some((c) => !c.broken && c.shell === index)
+}
 
 function body(r: Ruffo): Box {
   return { x: r.x - TUNING.width / 2, y: r.y, w: TUNING.width, h: TUNING.height }
@@ -131,9 +179,25 @@ export function step(run: Run, input: Input): Event[] {
 
   r.vy = Math.max(-TUNING.fallMax, r.vy - TUNING.gravity * DT)
 
-  // Move along x, then y, pushing out of solids.
+  // The bill: a press starts a lunge in the facing direction.
+  const peckPressed = !!input.peck && !r.peckHeld
+  r.peckHeld = !!input.peck
+  r.peckCool = Math.max(0, r.peckCool - DT)
+  if (peckPressed && r.peckCool === 0) {
+    r.peck = TUNING.peckTime
+    r.peckCool = TUNING.peckCooldown
+    events.push({ type: 'peck' })
+  }
+  if (r.peck > 0) {
+    r.peck = Math.max(0, r.peck - DT)
+    r.vx = r.facing * TUNING.peckSpeed
+    if (!r.onGround && r.vy < 0) r.vy *= 0.6
+  }
+
+  // Move along x, then y, pushing out of solids (and crates still standing).
+  const solids = run.crates.some((c) => !c.broken) ? [...L.solids, ...run.crates.filter((c) => !c.broken).map(crateBox)] : L.solids
   r.x += r.vx * DT
-  for (const s of L.solids) {
+  for (const s of solids) {
     const b = body(r)
     if (!overlaps(b, s)) continue
     if (r.vx > 0) r.x = s.x - TUNING.width / 2
@@ -145,7 +209,7 @@ export function step(run: Run, input: Input): Event[] {
   r.y += r.vy * DT
   const wasGround = r.onGround
   r.onGround = false
-  for (const s of L.solids) {
+  for (const s of solids) {
     const b = body(r)
     if (!overlaps(b, s)) continue
     if (r.vy <= 0) {
@@ -161,25 +225,64 @@ export function step(run: Run, input: Input): Event[] {
     if (!wasGround) events.push({ type: 'land', speed: -falling })
   }
 
+  // Peck hits: the bill reaches ahead of Ruffo's face.
+  if (r.peck > 0) {
+    const reach: Box = { x: r.facing > 0 ? r.x : r.x - TUNING.peckReach - TUNING.width / 2, y: r.y + 0.5, w: TUNING.peckReach + TUNING.width / 2, h: 1.1 }
+    run.crates.forEach((c, i) => {
+      if (!c.broken && overlaps(reach, crateBox(c))) { c.broken = true; events.push({ type: 'crate', index: i }) }
+    })
+    run.enemies.forEach((e, i) => {
+      if (e.alive && overlaps(reach, enemyBox(e))) { e.alive = false; events.push({ type: 'bonk', index: i }) }
+    })
+  }
+
+  // Enemies move, then meet Ruffo: from above is a stomp, anything else hurts (unless blinking).
+  r.hurt = Math.max(0, r.hurt - DT)
+  const me = body(r)
+  run.enemies.forEach((e, i) => {
+    if (!e.alive) return
+    const speed = e.kind === 'crab' ? TUNING.crabSpeed : TUNING.gullSpeed
+    e.x += e.dir * speed * DT
+    if (e.x > e.x1) { e.x = e.x1; e.dir = -1 } else if (e.x < e.x0) { e.x = e.x0; e.dir = 1 }
+    if (e.kind === 'gull') { e.phase += DT; e.y = e.baseY + Math.sin(e.phase * 2.2) * 0.45 }
+    const box = enemyBox(e)
+    if (!overlaps(me, box)) return
+    const fromAbove = r.vy < 0 && r.y > box.y + box.h * 0.45
+    if (fromAbove) {
+      e.alive = false
+      r.vy = TUNING.stompBounce
+      r.flapped = false
+      events.push({ type: 'stomp', index: i })
+    } else if (r.hurt === 0) {
+      r.hearts--
+      r.hurt = TUNING.hurtTime
+      r.vx = (r.x < e.x ? -1 : 1) * TUNING.knockback
+      r.vy = 7
+      r.onGround = false
+      events.push({ type: 'hurt' })
+    }
+  })
+
   // Checkpoints.
   for (let i = run.checkpoint + 1; i < L.checkpoints.length; i++) if (r.x >= L.checkpoints[i].x) run.checkpoint = i
 
   // Shells.
   const b = body(r)
   L.shells.forEach((s, i) => {
-    if (run.taken[i]) return
+    if (run.taken[i] || shellHidden(run, i)) return
     if (overlaps(b, { x: s.x - 0.35, y: s.y - 0.35, w: 0.7, h: 0.7 })) {
       run.taken[i] = true
       events.push({ type: 'shell', index: i })
     }
   })
 
-  // The sea: back to the last checkpoint.
-  if (r.y + TUNING.height * 0.5 < L.waterY) {
+  // The sea, or the last heart lost: back to the last checkpoint with full hearts.
+  const inSea = r.y + TUNING.height * 0.5 < L.waterY
+  if (inSea || r.hearts <= 0) {
     run.splashes++
     const at = run.checkpoint >= 0 ? L.checkpoints[run.checkpoint] : L.start
-    Object.assign(r, { x: at.x, y: at.y, vx: 0, vy: 0, onGround: false, flapped: false, rising: false })
-    events.push({ type: 'splash' })
+    Object.assign(r, { x: at.x, y: at.y, vx: 0, vy: 0, onGround: false, flapped: false, rising: false, peck: 0, hearts: TUNING.hearts, hurt: 0 })
+    events.push({ type: inSea ? 'splash' : 'knockout' })
   }
 
   // The goal: the flag on the far pier.
@@ -196,7 +299,7 @@ export function shellsTaken(run: Run): number {
   return run.taken.filter(Boolean).length
 }
 
-/** 1–3 stars: finishing gives one; all shells and no splash give the rest. */
+/** 1–3 stars: finishing gives one; all shells and never sent back (sea or lost hearts) give the rest. */
 export function stars(run: Run): number {
   if (!run.done) return 0
   return 1 + (shellsTaken(run) === run.level.shells.length ? 1 : 0) + (run.splashes === 0 ? 1 : 0)

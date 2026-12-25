@@ -8,6 +8,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import { TUNING, type Box, type Run } from '../game/logic/run.ts'
 import { loadProps, place, type Prop } from './props.ts'
+import { Actors } from './actors.ts'
 
 // The coast in three.js: sand-stone quays with grass tops, wooden posts, the sea, distant islands and a lighthouse.
 // Reads the run, never changes it.
@@ -59,6 +60,7 @@ export class World {
   private actions = new Map<string, AnimationAction>()
   private current = ''
   private shells: Object3D[] = []
+  readonly actors: Actors
   private time = 0
   private camX = 0
   private camY = 3
@@ -91,6 +93,7 @@ export class World {
     sea.position.set(150, -0.05, -15)
     this.scene.add(sea)
     this.scene.add(this.ruffo)
+    this.actors = new Actors(this.scene)
     this.placeholder()
   }
 
@@ -133,6 +136,7 @@ export class World {
       this.shells.push(g)
     }
     this.buildGoal(run.level.goal.x, run.level.goal.y, wood, props.shell)
+    this.actors.build(run, props)
   }
 
   /** The finish: a bunting arch with a life ring, and behind it Ruffo's trophy, a giant golden shell on a pedestal. */
@@ -205,7 +209,8 @@ export class World {
   }
 
   /** Back to the start after a win: confetti cleared. */
-  reset(): void {
+  reset(run: Run): void {
+    this.actors.reset(run)
     for (const c of this.confetti) this.scene.remove(c.m)
     this.confetti = []
     this.celebrated = false
@@ -415,8 +420,12 @@ export class World {
     else this.play('idle')
     this.mixer?.update(dt)
     // Shells spin; taken ones vanish.
+    this.actors.frame(run, dt)
+    // Blink while hurt; lean into the peck.
+    this.ruffo.visible = r.hurt <= 0 || Math.floor(this.time * 14) % 2 === 0
+    if (r.peck > 0) this.ruffo.rotation.z = -0.35
     this.shells.forEach((s, i) => {
-      s.visible = !run.taken[i]
+      s.visible = !run.taken[i] && this.actors.shellVisible(run, i)
       s.rotation.y = Math.sin(this.time * 2.4 + i) * 0.6
       s.position.y = run.level.shells[i].y + Math.sin(this.time * 3 + i) * 0.08
     })

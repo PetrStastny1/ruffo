@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { startRun, step, stars, TUNING, type Level } from './run.ts'
+import { startRun, step, stars, shellHidden, TUNING, type Level } from './run.ts'
 import { solve } from './bot.ts'
 import { levels } from '../../content/levels.ts'
 
@@ -89,3 +89,46 @@ for (const level of levels) {
     }
   })
 }
+
+const arena = (extra: Partial<Level>): Level => ({ ...flat, solids: [{ x: 0, y: -1, w: 30, h: 2 }], goal: { x: 28, y: 1 }, length: 30, shells: [], ...extra })
+
+test('landing on a crab knocks it out and bounces Ruffo', () => {
+  const run = startRun(arena({ enemies: [{ kind: 'crab', x0: 6, x1: 6, y: 1 }] }))
+  run.ruffo.x = 6; run.ruffo.y = 4
+  let stomp = false
+  for (let i = 0; i < 60 && !stomp; i++) stomp = step(run, idle).some((e) => e.type === 'stomp')
+  assert.ok(stomp)
+  assert.equal(run.enemies[0].alive, false)
+  assert.ok(run.ruffo.vy > 0)
+})
+
+test('walking into a crab costs a heart and knocks Ruffo back; three hits send him to the checkpoint', () => {
+  const run = startRun(arena({ enemies: [{ kind: 'crab', x0: 6, x1: 6, y: 1 }] }))
+  let hurt = false
+  for (let i = 0; i < 200 && !hurt; i++) hurt = step(run, right).some((e) => e.type === 'hurt')
+  assert.ok(hurt)
+  assert.equal(run.ruffo.hearts, 2)
+  assert.ok(run.ruffo.vx < 0)
+  run.ruffo.hearts = 1; run.ruffo.hurt = 0
+  let out = false
+  for (let i = 0; i < 400 && !out; i++) out = step(run, right).some((e) => e.type === 'knockout')
+  assert.ok(out)
+  assert.equal(run.ruffo.hearts, TUNING.hearts)
+  assert.equal(run.splashes, 1)
+})
+
+test('the bill knocks out a crab ahead and breaks a crate, freeing its shell', () => {
+  const run = startRun(arena({ enemies: [{ kind: 'crab', x0: 4.2, x1: 4.2, y: 1 }], crates: [{ x: 9, y: 1, shell: 0 }], shells: [{ x: 9.5, y: 1.5 }] }))
+  for (let i = 0; i < 20; i++) step(run, idle)
+  run.ruffo.x = 3
+  const ev = step(run, { ...idle, peck: true })
+  for (let i = 0; i < 10; i++) ev.push(...step(run, idle))
+  assert.ok(ev.some((e) => e.type === 'bonk'))
+  assert.equal(shellHidden(run, 0), true)
+  run.ruffo.x = 7.6
+  for (let i = 0; i < 40; i++) step(run, idle)
+  step(run, { ...idle, peck: true })
+  for (let i = 0; i < 12; i++) step(run, idle)
+  assert.equal(run.crates[0].broken, true)
+  assert.equal(shellHidden(run, 0), false)
+})

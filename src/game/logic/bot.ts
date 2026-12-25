@@ -1,7 +1,7 @@
 import { step, type Input, type Run } from './run.ts'
 
 // A beam search over short input plans: proves a level can be finished without falling in the sea.
-// Plans are 8-tick chunks of running right, with or without the jump held.
+// Plans are 8-tick chunks of running right, with or without the jump held, or a peck. A hit or a splash ends a plan.
 
 const CHUNK = 8
 const PLANS: Input[] = [
@@ -9,10 +9,11 @@ const PLANS: Input[] = [
   { left: false, right: true, jump: true },
   { left: false, right: false, jump: false },
   { left: false, right: false, jump: true },
+  { left: false, right: true, jump: false, peck: true },
 ]
 
 function clone(run: Run): Run {
-  return { ...run, ruffo: { ...run.ruffo }, taken: [...run.taken] }
+  return { ...run, ruffo: { ...run.ruffo }, taken: [...run.taken], enemies: run.enemies.map((e) => ({ ...e })), crates: run.crates.map((c) => ({ ...c })) }
 }
 
 export interface BotResult { done: boolean; ticks: number; inputs: Input[]; furthest?: number }
@@ -30,10 +31,10 @@ export function solve(start: Run, maxTicks = 60 * 120, beam = 40): BotResult {
         let failed = false
         for (let i = 0; i < CHUNK; i++) {
           // Release jump on the last tick of a chunk so the next chunk can press it again.
-          const inp = i === CHUNK - 1 && p.jump ? { ...p, jump: false } : p
+          const inp = i === CHUNK - 1 && (p.jump || p.peck) ? { ...p, jump: false, peck: false } : p
           inputs.push(inp)
           const ev = step(run, inp)
-          if (ev.some((e) => e.type === 'splash')) { failed = true; break }
+          if (ev.some((e) => e.type === 'splash' || e.type === 'hurt' || e.type === 'knockout')) { failed = true; break }
           if (run.done) return { done: true, ticks: run.ticks, inputs }
         }
         if (!failed) next.push({ run, inputs })

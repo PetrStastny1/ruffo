@@ -6,3 +6,5 @@
 - Next: download the rigged GLB into public/models/ruffo.glb, tune feel (jump arc, camera), real sounds, enemies (crabs, gulls), the bill as an action.
 - Art pass: rigged Meshy Ruffo in the game (meshopt + WebP, 394 KB); painted coast backdrop (two Meshy Nano Banana Pro images blended, `public/backdrop-coast.webp`) on a parallax plane, the 3D sea fades into it; Meshy props via Meshy Agent (grassy sandstone block, wooden pier, bougainvillea pot, golden shell), simplified to a few thousand triangles each (`public/models/props/`, sources in /home/claude/assets-src/ruffo); image-based light.
 - Meshy credits: general 7 left, Agent 167 left (25. 12.).
+- Enemies and the bill: crabs (scuttle on quays) and gulls (glide over gaps) from Meshy Agent concepts → 3D; stomp from above or peck with the bill; a touch costs a heart (3), losing all sends Ruffo to the checkpoint. Crates break under the bill, two hide shells. Bot proves the level with no hit and no splash, also without the flap. Smooth render interpolation; the camera drops ahead when falling. Sounds: CC0 samples and the cozy tune reused from Ring the Bells.
+- Meshy Agent credits left: 79 (25. 12. afternoon).

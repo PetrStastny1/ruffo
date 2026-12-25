@@ -1,4 +1,4 @@
-import { DT, shellsTaken, startRun, stars, step, type Input, type Run } from '../game/logic/run.ts'
+import { DT, shellsTaken, startRun, stars, step, TUNING, type Input, type Run } from '../game/logic/run.ts'
 import { levels } from '../content/levels.ts'
 import { World } from '../render/world.ts'
 import type { Platform } from '../platform/index.ts'
@@ -16,9 +16,9 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = ''):
 export class App {
   private world: World
   private run: Run
-  private input: Input = { left: false, right: false, jump: false }
+  private input: Input = { left: false, right: false, jump: false, peck: false }
   private keys = new Set<string>()
-  private touch = { left: false, right: false, jump: false }
+  private touch = { left: false, right: false, jump: false, peck: false }
   private acc = 0
   private prev = { x: 0, y: 0 }
   private last = 0
@@ -26,6 +26,7 @@ export class App {
   private started = false
   private hud: HTMLElement
   private shellCount: HTMLElement
+  private hearts: HTMLElement
   private card: HTMLElement | null = null
 
   private platform: Platform
@@ -41,10 +42,13 @@ export class App {
 
     this.hud = el('div', 'hud')
     this.shellCount = el('div', 'pill', '')
+    this.hearts = el('div', 'pill hearts', '')
     const pause = el('button', 'btn round', '❚❚')
     pause.setAttribute('aria-label', 'Pause')
     pause.addEventListener('click', () => this.togglePause())
-    this.hud.append(this.shellCount, pause)
+    const left = el('div', 'hud-left')
+    left.append(this.shellCount, this.hearts)
+    this.hud.append(left, pause)
     root.appendChild(this.hud)
     root.appendChild(this.touchControls())
     this.updateHud()
@@ -84,7 +88,9 @@ export class App {
     }
     const left = el('div', 'pad-left')
     left.append(mk('dir', '◀', 'left'), mk('dir', '▶', 'right'))
-    pad.append(left, mk('jump', '⤒', 'jump'))
+    const right = el('div', 'pad-right')
+    right.append(mk('peck', '<svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true"><path d="M6 16 Q20 8 36 18 Q22 30 6 24 Z" fill="#ffd24a" stroke="#5a3200" stroke-width="2.5" stroke-linejoin="round"/><path d="M8 20 Q22 19 34 18" stroke="#5a3200" stroke-width="2" fill="none"/></svg>', 'peck'), mk('jump', '⤒', 'jump'))
+    pad.append(left, right)
     return pad
   }
 
@@ -105,6 +111,7 @@ export class App {
     this.input.left = this.touch.left || k.has('arrowleft') || k.has('a')
     this.input.right = this.touch.right || k.has('arrowright') || k.has('d')
     this.input.jump = this.touch.jump || k.has(' ') || k.has('arrowup') || k.has('w')
+    this.input.peck = this.touch.peck || k.has('x') || k.has('j') || k.has('k') || k.has('shift')
   }
 
   private loop(t: number): void {
@@ -123,6 +130,12 @@ export class App {
           else if (e.type === 'land') { if (e.speed > 6) { sound.land(); this.world.land(e.speed) } }
           else if (e.type === 'shell') { sound.shell(); this.updateHud() }
           else if (e.type === 'splash') sound.splash()
+          else if (e.type === 'peck') sound.peck()
+          else if (e.type === 'stomp') { sound.stomp(); this.world.actors.knockout(e.index, 'stomp', this.run.ruffo.facing) }
+          else if (e.type === 'bonk') { sound.stomp(); this.world.actors.knockout(e.index, 'bonk', this.run.ruffo.facing) }
+          else if (e.type === 'crate') { sound.crate(); this.world.actors.smash(e.index) }
+          else if (e.type === 'hurt') { sound.hurt(); this.updateHud() }
+          else if (e.type === 'knockout') { sound.splash(); this.world.actors.reset(this.run); this.updateHud() }
           else if (e.type === 'goal') { this.world.celebrate(this.run); this.win() }
         }
       }
@@ -138,6 +151,7 @@ export class App {
 
   private updateHud(): void {
     this.shellCount.innerHTML = `<span class="shell-ico">🐚</span> ${shellsTaken(this.run)} / ${this.run.level.shells.length}`
+    this.hearts.innerHTML = Array.from({ length: TUNING.hearts }, (_, i) => `<span class="heart${i < this.run.ruffo.hearts ? '' : ' lost'}">♥</span>`).join('')
   }
 
   private togglePause(): void {
@@ -165,7 +179,7 @@ export class App {
     this.paused = false
     this.run = startRun(levels[0])
     this.prev = { x: this.run.ruffo.x, y: this.run.ruffo.y }
-    this.world.reset()
+    this.world.reset(this.run)
     this.updateHud()
     this.platform.gameplayStart()
   }

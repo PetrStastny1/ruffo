@@ -26,11 +26,23 @@ export const coast1: Level = {
   ],
   shells: [
     { x: 7, y: 2 }, { x: 8.5, y: 2 }, { x: 13.2, y: 3 },
-    { x: 17.5, y: 2 }, { x: 24.5, y: 3 }, { x: 31, y: 4 },
+    { x: 18.5, y: 1.5 }, { x: 24.5, y: 3 }, { x: 31, y: 4 },
     { x: 35, y: 4.4 }, { x: 42.5, y: 4.2 }, { x: 47.5, y: 4 },
     { x: 55.5, y: 3.5 }, { x: 64.2, y: 4.2 }, { x: 67.7, y: 5.8 },
-    { x: 71, y: 4.8 }, { x: 74.5, y: 3 }, { x: 84, y: 2 },
+    { x: 71, y: 4.8 }, { x: 74.5, y: 3 }, { x: 84, y: 2 }, { x: 68.5, y: 1.5 },
   ],
+  // Crabs on the long quays, gulls gliding over three gaps.
+  enemies: [
+    { kind: 'crab', x0: 8, x1: 11, y: 1 },
+    { kind: 'crab', x0: 15.5, x1: 17, y: 1 },
+    { kind: 'crab', x0: 40, x1: 45, y: 1 },
+    { kind: 'gull', x0: 45.5, x1: 50, y: 4.6 },
+    { kind: 'crab', x0: 61, x1: 66, y: 1 },
+    { kind: 'gull', x0: 70, x1: 74, y: 5 },
+    { kind: 'crab', x0: 81, x1: 86, y: 1 },
+  ],
+  // Crates break under the bill; two hide a shell.
+  crates: [{ x: 18, y: 1, shell: 3 }, { x: 68, y: 1, shell: 15 }],
   start: { x: 2, y: 1 },
   checkpoints: [{ x: 39, y: 1 }, { x: 61, y: 1 }],
   goal: { x: 88, y: 1 },
