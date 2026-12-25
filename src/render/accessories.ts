@@ -1,16 +1,17 @@
 import { Group, Mesh, MeshStandardMaterial, Quaternion, Vector3, type Object3D } from 'three'
 import { SLOTS, type Slot, type Wearing } from '../game/logic/rewards.ts'
 import { loadPieces, type Kit } from './coast.ts'
+import { skullOf } from './face.ts'
 
 // Ruffo's wardrobe: hats, glasses and things for the neck from the Blender script tools/blender/accessories.py, hung on
 // the bones of his model. His own colours are never touched. Under a hat the crest lies back out of the way.
 
 export const loadAccessories = (base: string): Promise<Kit | null> => loadPieces(`${base}models/accessories.glb`)
 
-interface Mount { bone: 'Head' | 'Neck' | 'Spine2' | 'Spine1'; at: [number, number, number]; turn?: number; size?: number }
+interface Mount { bone: 'Skull' | 'Neck' | 'Spine2' | 'Spine1'; at: [number, number, number]; turn?: number; size?: number }
 
-const HAT: Mount = { bone: 'Head', at: [0, -0.024, 0.02], turn: 0.12, size: 1.08 }
-const EYES: Mount = { bone: 'Head', at: [0, -0.118, 0.168], turn: 0.04, size: 1.08 }
+const HAT: Mount = { bone: 'Skull', at: [0, -0.024, 0.02], turn: 0.12, size: 1.08 }
+const EYES: Mount = { bone: 'Skull', at: [0, -0.118, 0.168], turn: 0.04, size: 1.08 }
 const MOUNTS: Record<string, Mount> = {
   sailor: HAT, boater: HAT, captain: { ...HAT, size: 1.14 }, pirate: { ...HAT, size: 1.12 }, tophat: { ...HAT, size: 1.12 }, crown: { ...HAT, size: 1.08 },
   shades: EYES, stars: EYES, monocle: EYES,
@@ -45,6 +46,8 @@ export class Wardrobe {
       const bone = /mixamorig:?(Head|Neck|Spine2|Spine1)$/.exec(o.name)
       if (bone) this.bones.set(bone[1], o)
     })
+    const skull = skullOf(model)
+    if (skull) this.bones.set('Skull', skull)
     // The crest feathers are the extra bones that grow straight out of the head and the neck.
     for (const name of ['Head', 'Neck']) {
       for (const b of this.bones.get(name)?.children ?? []) {

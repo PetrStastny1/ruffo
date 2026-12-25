@@ -11,7 +11,7 @@ import { startRun, TUNING, type Box, type Level, type Run } from '../game/logic/
 import { Statue } from './statue.ts'
 import { loadProps, place, type Prop, type PropName } from './props.ts'
 import { Actors } from './actors.ts'
-import { Face, type Mood } from './face.ts'
+import { Face, skullOf, type Mood } from './face.ts'
 import { Coast, loadKit, type Kit } from './coast.ts'
 import { Gadgets } from './gadgets.ts'
 import { loadAccessories, Wardrobe } from './accessories.ts'
@@ -475,9 +475,8 @@ export class World {
       turn.rotation.y = Math.PI / 2
       this.model = turn
       this.ruffo.add(turn)
-      let head: Object3D | undefined
-      m.traverse((o) => { if ((o as { isBone?: boolean }).isBone && /head$/i.test(o.name)) head = o })
-      if (head) this.face = new Face(head)
+      const skull = skullOf(m)
+      if (skull) this.face = new Face(skull)
       const things = await loadAccessories(import.meta.env.BASE_URL)
       if (things) {
         this.wardrobe = new Wardrobe(m, things)
@@ -558,6 +557,7 @@ export class World {
     } else if (!r.onGround) this.play(r.vy > 0 ? 'jump' : 'fall')
     else if (Math.abs(r.vx) > 0.5) this.play('run')
     else this.play('idle')
+    this.face?.release()
     this.mixer?.update(dt)
     this.wardrobe?.update()
     if (this.face) this.face.hat = this.wardrobe?.hatOn ?? false
