@@ -1,0 +1,304 @@
+import {
+  ACESFilmicToneMapping, AmbientLight, Box3, AnimationAction, AnimationClip, AnimationMixer, BoxGeometry, CanvasTexture, Color, ConeGeometry,
+  CylinderGeometry, DirectionalLight, DoubleSide, Fog, Group, HemisphereLight, LoopOnce, Mesh, MeshStandardMaterial, Object3D,
+  PerspectiveCamera, PlaneGeometry, RepeatWrapping, Scene, ShaderMaterial, SphereGeometry, SRGBColorSpace, TorusGeometry, WebGLRenderer,
+} from 'three'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { TUNING, type Box, type Run } from '../game/logic/run.ts'
+
+// The coast in three.js: sand-stone quays with grass tops, wooden posts, the sea, distant islands and a lighthouse.
+// Reads the run, never changes it.
+
+function stoneTexture(): CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = c.height = 256
+  const g = c.getContext('2d')!
+  g.fillStyle = '#e8c48a'
+  g.fillRect(0, 0, 256, 256)
+  const rows = 4
+  for (let r = 0; r < rows; r++) {
+    const off = r % 2 ? 32 : 0
+    for (let x = -off; x < 256; x += 64) {
+      const shade = 200 + ((r * 7 + x) % 5) * 9
+      g.fillStyle = `rgb(${shade + 32},${shade - 4},${shade - 70})`
+      g.beginPath()
+      g.roundRect(x + 3, r * 64 + 3, 58, 58, 10)
+      g.fill()
+    }
+  }
+  const t = new CanvasTexture(c)
+  t.wrapS = t.wrapT = RepeatWrapping
+  t.colorSpace = SRGBColorSpace
+  return t
+}
+
+const SEA_VERT = `varying vec2 vUv; varying vec3 vPos; void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position,1.); vPos = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`
+const SEA_FRAG = `uniform float uTime; varying vec2 vUv; varying vec3 vPos;
+void main(){
+  float d = clamp(-vPos.z / 60.0, 0.0, 1.0);
+  vec3 near = vec3(0.12,0.62,0.78), far = vec3(0.45,0.78,0.92);
+  vec3 col = mix(near, far, d);
+  float w = sin(vPos.x*1.3 + uTime*1.6) * sin(vPos.z*1.9 - uTime*1.1);
+  float glint = smoothstep(0.9, 1.0, w) * (1.0 - d);
+  col += glint * 0.18;
+  gl_FragColor = vec4(col, 1.0);
+}`
+
+export class World {
+  readonly renderer: WebGLRenderer
+  readonly scene = new Scene()
+  readonly camera = new PerspectiveCamera(38, 1, 0.1, 400)
+  private sea: ShaderMaterial
+  private ruffo = new Group()
+  private model: Object3D | null = null
+  private mixer: AnimationMixer | null = null
+  private actions = new Map<string, AnimationAction>()
+  private current = ''
+  private shells: Object3D[] = []
+  private time = 0
+  private camX = 0
+  private camY = 3
+  private squash = 0
+  private flapT = 0
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+    this.renderer.toneMapping = ACESFilmicToneMapping
+    this.renderer.shadowMap.enabled = true
+    this.scene.background = new Color('#8fd3f5')
+    this.scene.fog = new Fog('#bfe6f7', 50, 170)
+    this.scene.add(new HemisphereLight('#dff4ff', '#e8c48a', 1.3), new AmbientLight('#ffffff', 0.25))
+    const sun = new DirectionalLight('#fff1d6', 2.4)
+    sun.position.set(-12, 20, 14)
+    sun.castShadow = true
+    sun.shadow.mapSize.set(2048, 2048)
+    Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 16, bottom: -10, near: 1, far: 70 })
+    this.scene.add(sun, sun.target)
+    this.sunLight = sun
+    this.sea = new ShaderMaterial({ uniforms: { uTime: { value: 0 } }, vertexShader: SEA_VERT, fragmentShader: SEA_FRAG })
+    const sea = new Mesh(new PlaneGeometry(600, 160), this.sea)
+    sea.rotation.x = -Math.PI / 2
+    sea.position.set(150, -0.05, -40)
+    this.scene.add(sea)
+    this.scene.add(this.ruffo)
+    this.placeholder()
+  }
+
+  private sunLight: DirectionalLight
+
+  /** Build the level's static scenery once. */
+  build(run: Run): void {
+    const stone = new MeshStandardMaterial({ map: stoneTexture(), roughness: 0.9 })
+    const grass = new MeshStandardMaterial({ color: '#7cc24a', roughness: 0.8 })
+    const wood = new MeshStandardMaterial({ color: '#9a6a3c', roughness: 0.85 })
+    for (const s of run.level.solids) this.addSolid(s, stone, grass, wood)
+    // Shells: golden scallops.
+    const gold = new MeshStandardMaterial({ color: '#ffc63a', metalness: 0.6, roughness: 0.3, emissive: '#7a4a00', emissiveIntensity: 0.25 })
+    for (const sh of run.level.shells) {
+      const g = new Group()
+      const fan = new Mesh(new SphereGeometry(0.32, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), gold)
+      fan.scale.set(1.4, 0.45, 1.5)
+      fan.rotation.x = Math.PI / 2
+      g.add(fan)
+      g.position.set(sh.x, sh.y, 0)
+      this.scene.add(g)
+      this.shells.push(g)
+    }
+    // Goal: a flag on a post.
+    const goal = new Group()
+    const post = new Mesh(new CylinderGeometry(0.07, 0.07, 3.2), wood)
+    post.position.y = 1.6
+    const flag = new Mesh(new PlaneGeometry(1.2, 0.75), new MeshStandardMaterial({ color: '#ff6b4a', side: DoubleSide }))
+    flag.position.set(0.62, 2.75, 0)
+    goal.add(post, flag)
+    goal.position.set(run.level.goal.x + 0.5, run.level.goal.y, -0.4)
+    this.scene.add(goal)
+    this.scenery(run.level.length)
+  }
+
+  private addSolid(s: Box, stone: MeshStandardMaterial, grass: MeshStandardMaterial, wood: MeshStandardMaterial): void {
+    const depth = s.h <= 0.6 ? 1.4 : 3
+    const thin = s.h <= 0.6
+    const geo = new BoxGeometry(s.w, s.h, depth)
+    const mat = thin ? wood : stone.clone()
+    if (!thin) {
+      const map = (mat as MeshStandardMaterial).map!.clone()
+      map.repeat.set(s.w / 2, (s.h + 1) / 2)
+      map.needsUpdate = true
+      ;(mat as MeshStandardMaterial).map = map
+    }
+    const m = new Mesh(geo, mat)
+    m.position.set(s.x + s.w / 2, s.y + s.h / 2, -depth / 2 + 0.7)
+    m.castShadow = m.receiveShadow = true
+    this.scene.add(m)
+    if (!thin) {
+      const top = new Mesh(new BoxGeometry(s.w + 0.08, 0.16, depth + 0.08), grass)
+      top.position.set(s.x + s.w / 2, s.y + s.h + 0.02, -depth / 2 + 0.7)
+      top.receiveShadow = true
+      this.scene.add(top)
+      // Tufts along the front edge.
+      for (let x = s.x + 0.4; x < s.x + s.w - 0.2; x += 1.3 + ((x * 7) % 1)) {
+        const tuft = new Mesh(new ConeGeometry(0.18, 0.45, 5), grass)
+        tuft.position.set(x, s.y + s.h + 0.25, 0.55)
+        this.scene.add(tuft)
+      }
+      // Posts in the sea under the quay.
+      for (const px of [s.x + 0.3, s.x + s.w - 0.3]) {
+        const p = new Mesh(new CylinderGeometry(0.16, 0.18, 1.6), wood)
+        p.position.set(px, s.y + s.h - 0.6, 0.9)
+        p.castShadow = true
+        this.scene.add(p)
+      }
+    }
+  }
+
+  private scenery(length: number): void {
+    const rock = new MeshStandardMaterial({ color: '#b9a98f', roughness: 1 })
+    const green = new MeshStandardMaterial({ color: '#6fb24a', roughness: 1 })
+    const white = new MeshStandardMaterial({ color: '#f3f0e8' })
+    const red = new MeshStandardMaterial({ color: '#d94c3a' })
+    for (let i = 0; i < 8; i++) {
+      const x = (i / 8) * (length + 40) - 10 + (i % 3) * 4
+      const z = -55 - (i % 3) * 18
+      const r = 5 + (i % 4) * 2
+      const isle = new Mesh(new SphereGeometry(r, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), rock)
+      isle.scale.set(1.4, 0.55 + (i % 2) * 0.3, 1)
+      isle.position.set(x, -0.2, z)
+      const cap = new Mesh(new SphereGeometry(r * 0.8, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), green)
+      cap.scale.set(1.4, 0.35, 1)
+      cap.position.set(x, r * (0.55 + (i % 2) * 0.3) - 0.6, z)
+      this.scene.add(isle, cap)
+    }
+    // A lighthouse on the far point.
+    const lh = new Group()
+    for (let k = 0; k < 4; k++) {
+      const seg = new Mesh(new CylinderGeometry(1.1 - k * 0.12, 1.2 - k * 0.12, 2), k % 2 ? red : white)
+      seg.position.y = 1 + k * 2
+      lh.add(seg)
+    }
+    const lamp = new Mesh(new CylinderGeometry(0.7, 0.7, 1), new MeshStandardMaterial({ color: '#fff6c2', emissive: '#ffe27a', emissiveIntensity: 0.6 }))
+    lamp.position.y = 8.5
+    const roof = new Mesh(new ConeGeometry(0.9, 1.2, 12), red)
+    roof.position.y = 9.6
+    lh.add(lamp, roof)
+    lh.position.set(length * 0.7, 2, -50)
+    this.scene.add(lh)
+  }
+
+  /** A stand-in Ruffo until the Meshy model is in public/models/ruffo.glb. */
+  private placeholder(): void {
+    const blue = new MeshStandardMaterial({ color: '#2f5f9c', roughness: 0.9 })
+    const orange = new MeshStandardMaterial({ color: '#ff9a2e', roughness: 0.6 })
+    const g = new Group()
+    const bodyM = new Mesh(new SphereGeometry(0.42, 16, 12), blue)
+    bodyM.scale.set(1, 1.15, 0.9)
+    bodyM.position.y = 0.85
+    const neck = new Mesh(new CylinderGeometry(0.09, 0.11, 0.6), blue)
+    neck.position.y = 1.35
+    const head = new Mesh(new SphereGeometry(0.24, 16, 12), blue)
+    head.position.y = 1.7
+    const beak = new Mesh(new BoxGeometry(0.75, 0.1, 0.32), orange)
+    beak.position.set(0.45, 1.66, 0)
+    for (const z of [-0.12, 0.12]) {
+      const leg = new Mesh(new CylinderGeometry(0.04, 0.04, 0.5), orange)
+      leg.position.set(0, 0.25, z)
+      const foot = new Mesh(new BoxGeometry(0.4, 0.05, 0.2), orange)
+      foot.position.set(0.1, 0.03, z)
+      g.add(leg, foot)
+    }
+    const crest = new Mesh(new TorusGeometry(0.16, 0.04, 6, 12, Math.PI), blue)
+    crest.position.set(-0.1, 1.92, 0)
+    g.add(bodyM, neck, head, beak, crest)
+    g.traverse((o) => { if ((o as Mesh).isMesh) o.castShadow = true })
+    this.model = g
+    this.ruffo.add(g)
+  }
+
+  /** Swap in the rigged Meshy model when it exists. */
+  async loadRuffo(url: string): Promise<void> {
+    try {
+      const gltf = await new GLTFLoader().loadAsync(url)
+      const m = gltf.scene
+      m.traverse((o) => { if ((o as Mesh).isMesh) { o.castShadow = true; (o as Mesh).frustumCulled = false } })
+      // Fit to Ruffo's height in the rules, feet at 0, facing +x.
+      m.updateMatrixWorld(true)
+      const box = new Box3().setFromObject(m)
+      const h = box.max.y - box.min.y
+      const s = (TUNING.height * 1.15) / h
+      m.scale.setScalar(s)
+      m.position.y = -box.min.y * s
+      if (this.model) this.ruffo.remove(this.model)
+      const turn = new Group()
+      turn.add(m)
+      turn.rotation.y = Math.PI / 2
+      this.model = turn
+      this.ruffo.add(turn)
+      if (gltf.animations.length) {
+        this.mixer = new AnimationMixer(m)
+        for (const clip of gltf.animations) this.actions.set(clip.name.toLowerCase(), this.mixer.clipAction(clip as AnimationClip))
+      }
+    } catch {
+      // Keep the stand-in.
+    }
+  }
+
+  private play(name: string): void {
+    if (!this.mixer || this.current === name) return
+    const pick = [...this.actions.keys()].find((k) => k.includes(name))
+    if (!pick) return
+    const next = this.actions.get(pick)!
+    const prev = this.current ? [...this.actions.entries()].find(([k]) => k.includes(this.current))?.[1] : undefined
+    next.reset().fadeIn(0.15).play()
+    if (name === 'jump') next.setLoop(LoopOnce, 1).clampWhenFinished = true
+    prev?.fadeOut(0.15)
+    this.current = name
+  }
+
+  resize(w: number, h: number): void {
+    this.renderer.setSize(w, h, false)
+    this.camera.aspect = w / h
+    this.camera.fov = w < h ? 55 : 38
+    this.camera.updateProjectionMatrix()
+  }
+
+  flap(): void { this.flapT = 0.35 }
+  land(speed: number): void { this.squash = Math.min(0.35, speed / 40) }
+
+  frame(run: Run, dt: number): void {
+    this.time += dt
+    this.sea.uniforms.uTime.value = this.time
+    const r = run.ruffo
+    this.ruffo.position.set(r.x, r.y, 0)
+    if (this.model) this.model.scale.x = 1
+    this.ruffo.rotation.y = r.facing > 0 ? 0 : Math.PI
+    // Squash on landing, stretch while rising, a wobble for the flap (stand-in and model alike).
+    this.squash = Math.max(0, this.squash - dt * 2.5)
+    this.flapT = Math.max(0, this.flapT - dt)
+    const stretch = r.onGround ? 1 - this.squash : 1 + Math.min(0.12, Math.abs(r.vy) / 120)
+    this.ruffo.scale.set(1 / Math.sqrt(stretch), stretch, 1)
+    this.ruffo.rotation.z = r.onGround ? -r.vx / TUNING.runSpeed * 0.08 * r.facing : (this.flapT > 0 ? Math.sin(this.time * 60) * 0.12 : 0)
+    if (!r.onGround) this.play(r.vy > 0 ? 'jump' : 'fall')
+    else if (Math.abs(r.vx) > 0.5) this.play('run')
+    else this.play('idle')
+    this.mixer?.update(dt)
+    // Shells spin; taken ones vanish.
+    this.shells.forEach((s, i) => {
+      s.visible = !run.taken[i]
+      s.rotation.y = Math.sin(this.time * 2.4 + i) * 0.6
+      s.position.y = run.level.shells[i].y + Math.sin(this.time * 3 + i) * 0.08
+    })
+    // Camera: follows with a lead in the running direction; rises only when Ruffo climbs.
+    const portrait = this.camera.aspect < 1
+    const lead = portrait ? 1.2 : 3.2
+    this.camX += (r.x + r.facing * lead - this.camX) * Math.min(1, dt * 3)
+    const targetY = Math.max(3, r.y + 1.8)
+    this.camY += (targetY - this.camY) * Math.min(1, dt * 2)
+    const dist = portrait ? 19 : 15
+    this.camera.position.set(this.camX, this.camY + 0.9, dist)
+    this.camera.lookAt(this.camX, this.camY + 0.4, 0)
+    this.sunLight.position.set(this.camX - 12, 20, 14)
+    this.sunLight.target.position.set(this.camX, 0, 0)
+    this.renderer.render(this.scene, this.camera)
+  }
+}
