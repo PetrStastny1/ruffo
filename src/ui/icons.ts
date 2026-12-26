@@ -26,6 +26,7 @@ const PICTURES: Record<string, string> = {
   play: '<path d="M9 5.5 26 16 9 26.5Z" fill="currentColor" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/>',
   peck: '<path d="M3 13Q14 5 29 14 17 25 3 20Z" fill="#ffd24a" stroke="#5a3200" stroke-width="2" stroke-linejoin="round"/><path d="M5 16.5Q17 15 27 14" stroke="#5a3200" stroke-width="1.7" fill="none"/>',
   jump: '<path d="M16 4 27 16H20.5V24H11.5V16H5Z" fill="currentColor"/><path d="M8 28.5H24" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>',
+  down: '<path d="M16 28 5 15H11.5V5H20.5V15H27Z" fill="currentColor" stroke="rgba(26,31,56,0.85)" stroke-width="2" stroke-linejoin="round"/>',
   back: '<path d="M22 5 9 16 22 27Z" fill="currentColor" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/>',
   forth: '<path d="M10 5 23 16 10 27Z" fill="currentColor" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/>',
 }

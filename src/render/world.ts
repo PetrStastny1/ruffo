@@ -7,7 +7,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js'
-import { startRun, TUNING, type Box, type Level, type Run } from '../game/logic/run.ts'
+import { startRun, TUNING, type Box, type Hint, type Level, type Run } from '../game/logic/run.ts'
 import { Statue } from './statue.ts'
 import { loadProps, place, type Prop, type PropName } from './props.ts'
 import { Actors } from './actors.ts'
@@ -188,6 +188,15 @@ export class World {
   }
 
   /** Build a level: the Blender kit and the Meshy props where they loaded, simple shapes otherwise. */
+  /** Everything a level of this world needs, before anything is shown. */
+  async ready(world: WorldId): Promise<void> { await Promise.all([this.files, this.backdrop.load(world)]) }
+
+  /** Where a point of the track is on the screen, in CSS pixels. */
+  onScreen(x: number, y: number): { x: number; y: number } {
+    const p = new Vector3(x, y, 0).project(this.camera), { clientWidth: w, clientHeight: h } = this.renderer.domElement
+    return { x: (p.x * 0.5 + 0.5) * w, y: (0.5 - p.y * 0.5) * h }
+  }
+
   async build(run: Run): Promise<void> {
     const [[props, kit]] = await Promise.all([this.files, this.backdrop.load(worldOf(run.level.id))])
     this.stage.traverse((o) => { if ((o as InstancedMesh).isInstancedMesh) (o as InstancedMesh).dispose() })
@@ -211,7 +220,7 @@ export class World {
     this.gadgets = kit ? new Gadgets(this.stage, kit, run) : null
     for (const s of run.level.solids) {
       if (!kit) this.addSolid(s, stone, grass, wood)
-      if (s.h > 0.6 && props.pot && STYLES[worldOf(run.level.id)].pots) this.addPots(s, props.pot, run.level.goal.x)
+      if (s.h > 0.6 && props.pot && STYLES[worldOf(run.level.id)].pots) this.addPots(s, props.pot, run.level.goal.x, run.level.hints)
     }
     // Shells: golden scallops.
     const gold = new MeshStandardMaterial({ color: '#ffc63a', metalness: 0.6, roughness: 0.3, emissive: '#7a4a00', emissiveIntensity: 0.25 })
@@ -355,10 +364,11 @@ export class World {
   }
 
   /** Flower pots along the back of the long quays. */
-  private addPots(s: Box, pot: Prop, goalX: number): void {
+  private addPots(s: Box, pot: Prop, goalX: number, hints: Hint[] = []): void {
     if (s.w < 6) return
     for (let x = s.x + 2.2; x < s.x + s.w - 1.5; x += 7.5) {
       if (x > goalX - 3 && x < goalX + 6) continue
+      if (hints.some((h) => h.of !== undefined && x > h.x0 && x < h.x1)) continue
       const p = place(pot, 1.1, 1.1 * pot.size.y / pot.size.x, 1.1 * pot.size.z / pot.size.x)
       p.position.set(x, s.y + s.h, -1.2)
       this.stage.add(p)

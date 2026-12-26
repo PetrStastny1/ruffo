@@ -24,7 +24,7 @@ export class Track {
   x = 0
   private top = 1
   private left = 0
-  private level: Required<Omit<Level, 'enemies'>> & { enemies: EnemySpec[] }
+  private level: Required<Omit<Level, 'enemies' | 'hints'>> & { enemies: EnemySpec[] }
 
   constructor(id: string) {
     this.level = {

@@ -345,6 +345,8 @@ export class Coast {
     if (goal.x > x0 && goal.x < x1) taken.push([goal.x - 3, goal.x + 6])
     if (style.pots && s.w >= 6) for (let x = x0 + 2.2; x < x1 - 1.5; x += 7.5) taken.push([x - 0.7, x + 0.7])
     for (const a of this.level.anchors ?? []) taken.push([a.x - 0.6, a.x + 0.6])
+    // Where something is learned, only that stands there.
+    for (const h of this.level.hints ?? []) if (h.of !== undefined) taken.push([h.x0, h.x1 + 0.5])
     for (const v of this.level.vents ?? []) taken.push([v.x - 0.3, v.x + 1.5])
     if (s.w >= 7.5) {
       for (let x = x0 + 4.6 + r() * 0.6; x < x1 - 2.2; x += 15) if (free(x, 1.6) && this.openSky(x, 2.4, top)) { this.landmark(x, top); taken.push([x - 2.2, x + 2.2]) }

@@ -5,10 +5,17 @@ import { expect, test, type Page } from '@playwright/test'
 interface Dev { ruffo: { run(): { level: { id: string; goal: { x: number; y: number } }; taken: boolean[]; over: boolean; ruffo: { x: number; y: number; vy: number; hearts: number; onGround: boolean } }; save: { shells: number } } }
 
 const saved = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('ruffo/save') ?? 'null'))
+/** The title screen. A new player lands in the first level instead; the way out is the one behind the pause button. */
 const title = async (page: Page, url = '/') => {
   await page.goto(url)
+  await loaded(page)
+  if (await page.locator('.hud').isVisible()) {
+    await page.click('.hud .btn')
+    await page.click('.card .pair .btn:nth-child(2)')
+  }
   await page.waitForSelector('.screen.title')
 }
+const loaded = (page: Page) => page.waitForSelector('#boot', { state: 'detached' })
 /** Puts Ruffo in front of the finish with that many shells and walks him in. */
 const finish = async (page: Page, shells: number) => {
   await page.evaluate((shells) => {
@@ -35,8 +42,43 @@ const play = async (page: Page) => {
 }
 
 const errors: string[] = []
+/** Puts Ruffo at x on the ground of the first quays. */
+const stand = (page: Page, x: number) => page.evaluate((x) => { Object.assign((window as unknown as Dev).ruffo.run().ruffo, { x, y: 1, vx: 0, vy: 0, onGround: true }) }, x)
 test.beforeEach(({ page }) => { errors.length = 0; page.on('pageerror', (e) => errors.push(e.message)) })
 test.afterEach(() => { expect(errors).toEqual([]) })
+
+test('a new player starts in the first level and is shown one button at a time', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true })
+  const page = await context.newPage()
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.addInitScript(() => {
+    const w = window as unknown as { PokiSDK: unknown; calls: string[] }
+    w.calls = []
+    w.PokiSDK = { init: async () => {}, gameLoadingFinished: () => w.calls.push(document.querySelector('.hud:not([hidden])') ? 'loaded' : 'too early'), gameplayStart: () => w.calls.push('start'), gameplayStop: () => w.calls.push('stop'), commercialBreak: async () => {}, rewardedBreak: async () => false }
+  })
+  await page.goto('/?platform=poki')
+  await loaded(page)
+  await expect(page.locator('.screen.title')).toHaveCount(0)
+  const calls = () => page.evaluate(() => (window as unknown as { calls: string[] }).calls)
+  expect(await calls()).toEqual(['loaded'])
+  await expect(page.locator('.tbtn.right')).toBeVisible()
+  await expect(page.locator('.tbtn.jump')).toBeHidden()
+  await expect(page.locator('.tbtn.peck')).toBeHidden()
+  await expect(page.locator('.coach > div')).toBeVisible()
+  await page.locator('.tbtn.left').tap()
+  expect(await calls()).toEqual(['loaded', 'start'])
+  await stand(page, 7)
+  await expect(page.locator('.tbtn.jump')).toBeVisible()
+  await expect(page.locator('.tbtn.peck')).toBeHidden()
+  await stand(page, 20)
+  await expect(page.locator('.tbtn.peck')).toBeVisible()
+  await stand(page, 24)
+  await expect(page.locator('.coach-mark .ico')).toBeVisible()
+  // Everything learned; elsewhere nobody interrupts.
+  await stand(page, 45)
+  await expect(page.locator('.coach > div')).toBeHidden()
+  await context.close()
+})
 
 test('shells buy a hat, and everything survives a reload', async ({ page }) => {
   await title(page)

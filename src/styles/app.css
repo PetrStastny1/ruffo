@@ -7,8 +7,14 @@ body { font-family: var(--font); font-weight: 700; line-height: 1.15; color: var
 [hidden] { display: none !important; }
 .stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .ico { display: block; flex: none; }
-.curtain { position: absolute; inset: 0; background: #8fd3f5; transition: opacity 0.35s var(--ease); z-index: 5; }
-.curtain.open { opacity: 0; pointer-events: none; }
+/* ---------- loading ---------- */
+#boot { position: fixed; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: linear-gradient(#8fd3f5, #cdeefb); transition: opacity 0.35s var(--ease); --k: 0; }
+#boot.open { opacity: 0; pointer-events: none; }
+#boot img { height: min(44vh, 62vw, 380px); width: auto; margin-bottom: -4px; }
+#boot .bar { width: min(56vmin, 300px); height: 18px; border-radius: 999px; background: var(--sea); padding: 4px; box-sizing: border-box; margin-top: 8px; }
+#boot .bar i { display: block; height: 100%; min-width: 10px; border-radius: 999px; background: linear-gradient(var(--brass-light), var(--brass) 55%); width: 0; animation: boot-creep 4s var(--ease) forwards; }
+#boot.counting .bar i { animation: none; width: calc(var(--k) * 100%); transition: width 0.4s var(--ease); }
+@keyframes boot-creep { to { width: 32%; } }
 h2, p { margin: 0; }
 .star { color: var(--off); display: inline-flex; }
 .star.on { color: var(--brass); }
@@ -41,7 +47,31 @@ h2, p { margin: 0; }
 .tbtn:active { filter: brightness(1.25); transform: scale(0.95); }
 .tbtn.jump { width: 92px; height: 92px; background: rgba(255, 194, 58, 0.8); color: var(--ink); }
 .tbtn.peck { width: 76px; height: 76px; background: rgba(238, 96, 60, 0.75); }
+/* The first level hands out the buttons one by one. */
+.pad.learning .jump:not(.known), .pad.learning .peck:not(.known) { visibility: hidden; }
+.pad.learning .known { animation: hand-out 0.45s var(--pop); }
+.pad[data-hint='right'] .right, .pad[data-hint='jump'] .jump, .pad[data-hint='peck'] .peck { animation: glow 0.9s ease-in-out infinite; border-color: #fff; }
+@keyframes hand-out { from { transform: scale(0.2); } }
+@keyframes glow { 0%, 100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.85); transform: scale(1); } 50% { box-shadow: 0 0 0 16px rgba(255, 255, 255, 0); transform: scale(1.09); } }
 @media (hover: hover) and (pointer: fine) { .pad { display: none; } }
+
+/* ---------- the coach: what helps here, over Ruffo's head ---------- */
+.coach, .coach-mark { position: absolute; left: 0; top: 0; pointer-events: none; will-change: transform; }
+.coach > div { position: absolute; left: 0; bottom: 0; transform: translateX(-50%); display: flex; gap: 6px; padding: 7px; background: var(--ivory); border-radius: var(--r-m); box-shadow: 0 4px 0 rgba(22, 34, 64, 0.35); animation: coach-in 0.3s var(--pop); }
+.coach > div::after { content: ''; position: absolute; left: 50%; top: 100%; margin: -1px 0 0 -9px; border: 9px solid transparent; border-top-color: var(--ivory); border-bottom: 0; }
+.coach .cap { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: var(--sea-light); color: #fff; animation: press 0.9s ease-in-out infinite; }
+.coach .cap.jump { background: var(--brass); color: var(--ink); }
+.coach .cap.peck { background: #ee603c; }
+.coach kbd { display: grid; place-items: center; min-width: 56px; height: 52px; box-sizing: border-box; border-radius: 10px; background: var(--sea); color: var(--ivory); font: 800 28px/1 var(--font); box-shadow: 0 5px 0 var(--sea-deep); animation: press 0.9s ease-in-out infinite; }
+.coach .up .ico { transform: rotate(-90deg); }
+.coach .one { animation: press-one 1.3s ease-in-out infinite; }
+.coach .two { animation: press-two 1.3s ease-in-out infinite; }
+.coach-mark .ico { position: absolute; left: -20px; bottom: 0; color: var(--brass); animation: hop 0.7s ease-in-out infinite; }
+@keyframes coach-in { from { transform: translateX(-50%) scale(0.3); } }
+@keyframes press { 0%, 100% { transform: none; } 50% { transform: translateY(4px) scale(0.93); } }
+@keyframes press-one { 0%, 36%, 100% { transform: none; } 16% { transform: translateY(4px) scale(0.9); } }
+@keyframes press-two { 0%, 34%, 74%, 100% { transform: none; } 54% { transform: translateY(4px) scale(0.9); } }
+@keyframes hop { 0%, 100% { transform: none; } 50% { transform: translateY(-9px); } }
 
 /* ---------- title ---------- */
 .screen { position: absolute; inset: 0; padding: calc(12px + var(--safe-t)) calc(14px + var(--safe-r)) calc(14px + var(--safe-b)) calc(14px + var(--safe-l)); box-sizing: border-box; pointer-events: none; }

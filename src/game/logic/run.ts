@@ -86,10 +86,15 @@ export interface Level {
   winds?: Wind[]
   vents?: Vent[]
   anchors?: Anchor[]
+  /** What the first level teaches, and where. Read by the screen (src/ui/coach.ts), never by the rules. */
+  hints?: Hint[]
   /** Below this height Ruffo is in the sea. */
   waterY: number
   length: number
 }
+
+/** Between x0 and x1 the player learns `kind`; `of` is the crate, enemy or shell it is about (then it ends when that is done). */
+export interface Hint { kind: 'go' | 'jump' | 'flap' | 'peck' | 'stomp'; x0: number; x1: number; of?: number }
 
 export interface EnemySpec { kind: 'crab' | 'gull'; x0: number; x1: number; y: number }
 

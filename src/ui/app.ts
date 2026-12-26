@@ -8,6 +8,8 @@ import type { AdHooks, Platform } from '../platform/index.ts'
 import * as sound from '../audio.ts'
 import { button, el } from './dom.ts'
 import { icon } from './icons.ts'
+import { Coach } from './coach.ts'
+import { boot } from './boot.ts'
 import { Screens } from './screens.ts'
 
 // The run: clock, input, HUD, and what happens before and after it. Menus and cards live in screens.ts.
@@ -31,12 +33,12 @@ export class App {
   private save = load()
   private hud: HTMLElement
   private pad: HTMLElement
+  private coach: Coach
   private levelPill = el('div', 'pill')
   private shellCount = el('div', 'pill')
   private hearts = el('div', 'pill hearts')
   private screens: Screens
   private platform: Platform
-  private curtain = el('div', 'curtain')
 
   constructor(root: HTMLElement, platform: Platform) {
     this.platform = platform
@@ -52,7 +54,8 @@ export class App {
     left.append(this.levelPill, this.shellCount, this.hearts)
     this.hud.append(left, button('round quiet', icon('pause', 22), () => this.togglePause(), t('pause')))
     this.pad = this.touchControls()
-    root.append(this.hud, this.pad, this.curtain)
+    root.append(this.hud, this.pad)
+    this.coach = new Coach(root, this.pad)
     this.screens = new Screens(root, {
       save: this.save, platform, world: this.world,
       play: (i) => void this.play(i),
@@ -99,16 +102,23 @@ export class App {
   }
 
   private async open(): Promise<void> {
-    await this.world.loadRuffo(`${import.meta.env.BASE_URL}models/ruffo.glb`)
+    const first = this.beginner
+    await Promise.all([this.world.loadRuffo(`${import.meta.env.BASE_URL}models/ruffo.glb`), this.world.ready('coast')])
     this.world.dress(this.save.wearing)
     // ?level=3 opens a level directly, in development and in shared links to the preview.
     const asked = Math.floor(Number(new URLSearchParams(location.search).get('level')))
     if (asked >= 1 && asked <= levels.length) await this.play(asked - 1)
-    else {
-      await this.home()
-    }
-    this.curtain.classList.add('open')
+    // Who has not finished anything yet starts playing at once; the title waits behind the pause button.
+    else if (first) await this.play(0)
+    else await this.home()
+    // One picture first: compiling the shaders is a part of the waiting, too.
+    this.advance(0)
+    this.platform.loadingStop()
+    boot.done()
   }
+
+  /** Has not finished a single level. */
+  private get beginner(): boolean { return Object.keys(this.save.stars).length === 0 }
 
   private get adHooks(): AdHooks {
     return { started: () => sound.setHidden(true), ended: () => sound.setHidden(document.hidden) }
@@ -140,7 +150,7 @@ export class App {
       return b
     }
     const left = el('div', 'pad-left')
-    left.append(mk('dir', icon('back', 34), 'left'), mk('dir', icon('forth', 34), 'right'))
+    left.append(mk('dir left', icon('back', 34), 'left'), mk('dir right', icon('forth', 34), 'right'))
     const right = el('div', 'pad-right')
     right.append(mk('peck', icon('peck', 42), 'peck'), mk('jump', icon('jump', 42), 'jump'))
     pad.append(left, right)
@@ -217,6 +227,7 @@ export class App {
     const far = Math.abs(r.x - this.prev.x) > 2 || Math.abs(r.y - this.prev.y) > 2
     const at = far || !this.playing ? r : { x: this.prev.x + (r.x - this.prev.x) * a, y: this.prev.y + (r.y - this.prev.y) * a }
     this.world.frame(this.run, this.paused ? 0 : dt, at, this.run.ticks - 1 + a)
+    this.coach.frame(this.run, this.playing && !this.paused && !this.run.done && !this.run.over, at, (x, y) => this.world.onScreen(x, y))
   }
 
   private updateHud(): void {
@@ -304,6 +315,7 @@ export class App {
     this.chanceUsed = false
     this.acc = 0
     this.prev = { x: this.run.ruffo.x, y: this.run.ruffo.y }
+    this.coach.begin(this.run, this.beginner)
     this.updateHud()
   }
 

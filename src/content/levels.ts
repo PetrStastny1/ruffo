@@ -8,47 +8,59 @@ import { Track } from './track.ts'
 const quay = (x: number, w: number, top = 1) => ({ x, y: top - 2, w, h: 2 })
 const block = (x: number, y: number, w = 1, h = 1) => ({ x, y, w, h })
 
+// It teaches one thing at a time, and the first mistakes cost nothing: a step to jump on, a gap with a ledge in it, a crate
+// for the bill, a crab on its own, a real gap with a flag right behind it, and shells that take a wing flap.
+const REST = 19.9
 const coast1: Level = {
   id: 'coast-1',
   solids: [
-    quay(0, 12),
-    quay(14.5, 6),
-    quay(23, 4, 2),
-    quay(29.5, 3, 3),
-    block(34, 3.2, 2, 0.5),
-    quay(38, 8),
-    block(41, 3, 3, 0.5),
-    quay(48.4, 4.6, 1.5),
-    quay(55, 3.4, 2.2),
-    quay(60, 10),
-    block(63, 3, 2.5, 0.5),
-    block(66.5, 4.6, 2.5, 0.5),
-    quay(72.2, 4.8, 1.8),
-    quay(79.5, 12),
+    quay(0, 16.2),
+    block(9.4, 1, 2.2, 1),
+    block(16.2, -0.4, 2.4, 0.7),
+    quay(18.6, 13.4),
+    quay(34.4, 6.6),
+    ...[
+      quay(23, 4.9, 2),
+      quay(29.5, 3.4, 3),
+      block(34.2, 3.2, 2.4, 0.5),
+      quay(38, 8.4),
+      block(41, 3, 3, 0.5),
+      quay(48.4, 4.9, 1.5),
+      quay(55, 3.6, 2.2),
+      quay(60, 10.4),
+      block(63, 3, 2.5, 0.5),
+      block(66.5, 4.6, 2.5, 0.5),
+      quay(72.2, 5.4, 1.8),
+      quay(79.5, 12),
+    ].map((s) => ({ ...s, x: s.x + REST })),
   ],
   shells: [
-    { x: 7, y: 2 }, { x: 8.5, y: 2 }, { x: 13.2, y: 3 },
-    { x: 18.5, y: 1.5 }, { x: 24.5, y: 3 }, { x: 31, y: 4 },
-    { x: 35, y: 4.4 }, { x: 42.5, y: 4.2 }, { x: 47.5, y: 4 },
-    { x: 56.6, y: 3.2 }, { x: 64.2, y: 4.2 }, { x: 67.7, y: 5.8 },
-    { x: 71, y: 4.8 }, { x: 74.6, y: 2.8 }, { x: 84, y: 2 }, { x: 68.5, y: 1.5 },
+    { x: 4.4, y: 2 }, { x: 5.8, y: 2 }, { x: 10.5, y: 3.6 }, { x: 17.4, y: 3.2 }, { x: 22.5, y: 1.5 }, { x: 33.2, y: 3.2 },
+    { x: 37.4, y: 5.2 }, { x: 38.6, y: 5.2 },
+    ...[
+      { x: 24.5, y: 3 }, { x: 31, y: 4 }, { x: 35, y: 4.4 }, { x: 42.5, y: 4.2 }, { x: 47.5, y: 4 }, { x: 56.6, y: 3.2 },
+      { x: 64.2, y: 4.2 }, { x: 67.7, y: 5.8 }, { x: 71, y: 4.8 }, { x: 74.6, y: 2.8 }, { x: 84, y: 2 }, { x: 68.5, y: 1.5 },
+    ].map((s) => ({ ...s, x: s.x + REST })),
   ],
-  // Crabs on the long quays, one gull over a gap near the end.
   enemies: [
-    { kind: 'crab', x0: 8, x1: 11, y: 1 },
-    { kind: 'crab', x0: 15.5, x1: 17, y: 1 },
-    { kind: 'crab', x0: 40, x1: 45, y: 1 },
-    { kind: 'crab', x0: 61, x1: 66, y: 1 },
-    { kind: 'gull', x0: 70, x1: 74, y: 5 },
-    { kind: 'crab', x0: 81, x1: 86, y: 1 },
+    { kind: 'crab', x0: 26.4, x1: 30, y: 1 },
+    ...([
+      { kind: 'crab', x0: 40, x1: 45, y: 1 },
+      { kind: 'crab', x0: 61, x1: 66, y: 1 },
+      { kind: 'crab', x0: 81, x1: 86, y: 1 },
+    ] as const).map((e) => ({ ...e, x0: e.x0 + REST, x1: e.x1 + REST })),
   ],
-  // Crates break under the bill; two hide a shell.
-  crates: [{ x: 18, y: 1, shell: 3 }, { x: 68, y: 1, shell: 15 }],
+  // Crates break under the bill; these two hide a shell.
+  crates: [{ x: 22, y: 1, shell: 4 }, { x: 68 + REST, y: 1, shell: 19 }],
   start: { x: 2, y: 1 },
-  checkpoints: [{ x: 39, y: 1 }, { x: 61, y: 1 }],
-  goal: { x: 88, y: 1 },
+  checkpoints: [{ x: 35.4, y: 1 }, { x: 39 + REST, y: 1 }, { x: 61 + REST, y: 1 }],
+  goal: { x: 88 + REST, y: 1 },
+  hints: [
+    { kind: 'go', x0: 0, x1: 3.6 }, { kind: 'jump', x0: 6.4, x1: 9.6 }, { kind: 'jump', x0: 13.6, x1: 16.6 },
+    { kind: 'peck', x0: 19.2, x1: 22.4, of: 0 }, { kind: 'stomp', x0: 23, x1: 31, of: 0 }, { kind: 'flap', x0: 35, x1: 39.4, of: 6 },
+  ],
   waterY: 0,
-  length: 92,
+  length: 92 + REST,
 }
 
 // 2, "Sail Drums": a drum throws Ruffo where no jump reaches.
