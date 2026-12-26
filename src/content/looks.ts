@@ -16,12 +16,14 @@ export interface Look {
   /** Light from the sky and the ground. */
   ambient: { sky: string; ground: string; power: number; env: number }
   night?: boolean
+  /** Lights in the windows before it is night, 0–1. */
+  lamps?: number
   rain?: boolean
   /** Snow, ash or sparks: their colour and how fast they come down (m/s; below 0 they rise). */
   flakes?: { colour: string; fall: number }
   /** Northern lights in the night sky. */
   aurora?: boolean
-  /** Which part of the painted coast is behind the start (pixel column of the 1888 px strip), and whether it is mirrored. */
+  /** Which part of the scenery is behind the start (1000 = its middle, 1400 one screen-half to the right), and whether it is mirrored. */
   view: number
   mirror?: boolean
 }
@@ -48,12 +50,12 @@ const DUSK: Look = {
   ...DAY, sky: [0.4, 0.3, 0.62], land: [0.72, 0.42, 0.62], colour: 0.9, haze: { amount: 0.3, colour: '#f08a9a' },
   water: { amount: 0.4, colour: '#5b4a8c' },
   sun: { colour: '#ff9fae', power: 1.9, from: [14, 10, 12] },
-  ambient: { sky: '#c9b4ff', ground: '#8a5a7a', power: 0.8, env: 0.38 },
+  ambient: { sky: '#c9b4ff', ground: '#8a5a7a', power: 0.8, env: 0.38 }, lamps: 0.55,
 }
 const SQUALL: Look = {
   ...DAY, sky: [0.42, 0.46, 0.5], land: [0.5, 0.56, 0.6], colour: 0.35, haze: { amount: 0.4, colour: '#8b9aa3' },
   sun: { colour: '#dbe8f0', power: 1.1, from: [-8, 22, 12] },
-  ambient: { sky: '#c8d8e2', ground: '#8d8a80', power: 0.9, env: 0.45 }, rain: true,
+  ambient: { sky: '#c8d8e2', ground: '#8d8a80', power: 0.9, env: 0.45 }, rain: true, lamps: 0.45,
 }
 const NIGHT: Look = {
   ...DAY, sky: [0.05, 0.075, 0.2], land: [0.1, 0.15, 0.3], colour: 0.75,

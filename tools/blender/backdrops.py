@@ -1,10 +1,12 @@
-"""Renders the land behind the worlds after the coast: White Islands, Smoking Mountain, Cold Fjord, Shipwreck Cove.
+"""Renders the islands, mountains and boats behind the track, one card at a time, each alone on a transparent ground.
 
-Run:  /opt/bpy/bin/python tools/blender/backdrops.py <isles|volcano|fjord|wreck> <out dir> [share of full size] [samples]
+Run:  /opt/bpy/bin/python tools/blender/backdrops.py <card> <out dir> [share of full size] [samples]
+      cards: see CARDS at the end of this file
 
-Writes <world>-land.png (the land alone, transparent around it), <world>-depth.npy and <world>-windows.json.
-tools/backdrops.py puts sky and sea behind it. The camera looks level over the sea, so the horizon is a straight row at
-82 % of the height, as in the painted coast. Blender axes: x right, y away from the camera, z up, metres.
+Writes <card>.png, cut to its own size, and <card>.json: its size in metres, where its foot stands and its windows.
+tools/backdrops.py paints them over and packs them; src/render/backdrop.ts stands them on the sea of the game.
+The camera looks level from 7 m above the sea; the sea itself cuts everything off at z = 0. Blender axes: x right,
+y away from the camera, z up, metres.
 """
 import json
 import math
@@ -24,6 +26,8 @@ SPAN = math.tan(FOV / 2)
 
 MATS = {}
 WINDOWS = []
+#: Named spots the game needs to find on a card: the crater, the lamp of the lighthouse.
+MARKS = {}
 
 
 def lin(hexa):
@@ -328,8 +332,66 @@ def pier(x, y, length, k, turn=0.0):
 
 
 # ================================================================ White Islands
+def pale_rock():
+    return rock_paint('#f3dcb8', '#d9b78c', '#a87c5a', '#a9b45a', '#7c9a45', line=0.34, wet='#7a5c48', strata=0.12)
+
+
+def church(houses, trims, domes, g, k):
+    """A white church with a blue dome and a bell wall beside it."""
+    white, blue = lin('#fffdf6'), lin('#2a62b8')
+    dome = lathe([(1.06, 0), (1.06, 0.12), (1.0, 0.16), (0.96, 0.4), (0.83, 0.66), (0.6, 0.86), (0.3, 0.97), (0.05, 1.0)], 28)
+    g = g + V((0, 0, -1))
+    houses.add(box_mesh(k * 2.1, k * 1.8, k * 1.5 + 1, 0.3), white, g)
+    houses.add(lathe([(k * 0.86, 0), (k * 0.86, k * 0.5)], 28), white, g + V((0, 0, k * 1.5 + 1)))
+    domes.add(dome, lin('#2f74cf'), g + V((0, 0, k * 2.0 + 1)), scale=k * 0.86)
+    trims.add(box_mesh(0.18, 0.18, k * 0.3, 0.02), white, g + V((0, 0, k * 2.84 + 1)))
+    trims.add(box_mesh(k * 0.17, 0.18, 0.16, 0.02), white, g + V((0, 0, k * 3.02 + 1)))
+    x = g.x + k * 1.45
+    houses.add(box_mesh(k * 0.62, k * 0.35, k * 2.3, 0.15), white, (x, g.y - k * 0.4, g.z))
+    trims.add(box_mesh(k * 0.26, k * 0.4, k * 0.5, 0.1), lin('#7d93b5'), (x, g.y - k * 0.42, g.z + k * 1.55))
+    for i in (-1, 1):
+        wx = g.x + i * k * 0.55
+        trims.add(box_mesh(k * 0.22, 0.25, k * 0.42, 0.05), blue, (wx, g.y - k * 0.93, g.z + k * 0.8))
+        window((wx, g.y - k * 0.95, g.z + k), k * 0.2, k * 0.4)
+
+
+def mill(houses, trims, g, k, spin):
+    """A windmill with cloth sails."""
+    straw = lin('#c79a52')
+    g = g + V((0, 0, -1))
+    houses.add(lathe([(k * 0.62, 0), (k * 0.5, k * 1.6)], 24), lin('#fffdf6'), g)
+    trims.add(lathe([(k * 0.6, 0), (k * 0.55, k * 0.05), (0.05, k * 0.62)], 24), lambda v: mixc(straw, lin('#8d6a34'), 0.5 + 0.5 * math.sin(math.atan2(v.y, v.x) * 12)), g + V((0, 0, k * 1.6)))
+    trims.add(box_mesh(k * 0.2, 0.3, k * 0.4, 0.05), lin('#2a62b8'), g + V((0, -k * 0.6, 0.6)))
+    hub = g + V((0, -k * 0.72, k * 1.65))
+    for i in range(8):
+        a = i / 8 * math.tau + spin
+        tip = V((math.cos(a), 0, math.sin(a)))
+        side = V((-math.sin(a), 0, math.cos(a)))
+        trims.add(([hub, hub + tip * k * 1.05, hub + tip * k * 1.05 + V((0, 0.12, 0)), hub + V((0, 0.12, 0)), hub + side * 0.12, hub + tip * k * 1.05 + side * 0.12], [(0, 1, 5, 4)]), lin('#7a5836'))
+        trims.add(([hub + tip * k * 0.28, hub + tip * k * 1.0, hub + tip * k * 0.78 + side * k * 0.3 + V((0, 0.2, 0))], [(0, 1, 2)]), lin('#fffaf0'))
+
+
+def chapel():
+    """A small rock with one church and one mill."""
+    at, _ = land('rock', 760, 1130, 150, 60, lambda s, t: (34 + 78 * math.exp(-((s - 0.4) / 0.2) ** 2) + 44 * math.exp(-((s - 0.78) / 0.13) ** 2)) * (0.3 + 0.7 * smooth(0, 0.6, t)), 19, pale_rock(), nx=180, ny=70, rough=0.12, terraces=22)
+    houses, trims, domes = Bag('houses'), Bag('trims'), Bag('domes', paint('gloss', 0.45, 0.05))
+    church(houses, trims, domes, at(0.4, 0.42), 4.2)
+    mill(houses, trims, at(0.79, 0.42), 3.6, 0.3)
+    houses.done(), trims.done(), domes.done()
+    leaves, trunks = Bag('leaves'), Bag('trunks')
+    r = random.Random(3)
+    for i, s in enumerate((0.14, 0.2, 0.27, 0.56, 0.62, 0.66, 0.9)):
+        g = at(s, r.uniform(0.25, 0.5))
+        if i % 2:
+            blob_tree(leaves, trunks, g - V((0, 0, 0.3)), r.uniform(3.4, 5.0), i, ('#5c7a3f', '#a3b56a'))
+        else:
+            cypress(leaves, g - V((0, 0, 0.4)), r.uniform(7, 11), i)
+    leaves.done(), trunks.done()
+    rocks('surf', [(px(r.uniform(760, 1130), 146), 146 + r.uniform(-4, 3), r.uniform(1.0, 3.0)) for _ in range(18)], '#e6c9a0', '#8f6b50', 7)
+
+
 def isles():
-    stone = rock_paint('#f3dcb8', '#d9b78c', '#a87c5a', '#a9b45a', '#7c9a45', line=0.34, wet='#7a5c48', strata=0.12)
+    stone = pale_rock()
 
     def hill(s, t):
         a = math.exp(-((s - 0.47) / 0.2) ** 2) * 265 + math.exp(-((s - 0.72) / 0.15) ** 2) * 150 + math.exp(-((s - 0.18) / 0.13) ** 2) * 100
@@ -369,38 +431,10 @@ def isles():
             window((wx, front, g.z + h * 0.48 + 0.62), 0.9, 1.2)
         if r.random() < 0.6:
             trims.add(box_mesh(1.05, 0.22, 1.9, 0.03), blue, (g.x + (0 if n == 2 else -1.1), front, g.z + 0.05))
-    # Three churches with blue domes.
-    dome = lathe([(1.06, 0), (1.06, 0.12), (1.0, 0.16), (0.96, 0.4), (0.83, 0.66), (0.6, 0.86), (0.3, 0.97), (0.05, 1.0)], 28)
     for s, t, k in ((0.47, 0.5, 5.6), (0.36, 0.3, 4.0), (0.67, 0.42, 4.4)):
-        g = at(s, t) + V((0, 0, -1))
-        houses.add(box_mesh(k * 2.1, k * 1.8, k * 1.5 + 1, 0.3), white, g)
-        houses.add(lathe([(k * 0.86, 0), (k * 0.86, k * 0.5)], 28), white, g + V((0, 0, k * 1.5 + 1)))
-        domes.add(dome, lin('#2f74cf'), g + V((0, 0, k * 2.0 + 1)), scale=k * 0.86)
-        for a, z in ((0, 0.45),):
-            trims.add(box_mesh(0.18, 0.18, k * 0.3, 0.02), white, g + V((0, 0, k * 2.84 + 1)))
-            trims.add(box_mesh(k * 0.17, 0.18, 0.16, 0.02), white, g + V((0, 0, k * 3.02 + 1)))
-        # A bell wall beside it.
-        x = g.x + k * 1.45
-        houses.add(box_mesh(k * 0.62, k * 0.35, k * 2.3, 0.15), white, (x, g.y - k * 0.4, g.z))
-        trims.add(box_mesh(k * 0.26, k * 0.4, k * 0.5, 0.1), lin('#7d93b5'), (x, g.y - k * 0.42, g.z + k * 1.55))
-        for i in (-1, 1):
-            wx = g.x + i * k * 0.55
-            trims.add(box_mesh(k * 0.22, 0.25, k * 0.42, 0.05), blue, (wx, g.y - k * 0.93, g.z + k * 0.8))
-            window((wx, g.y - k * 0.95, g.z + k), k * 0.2, k * 0.4)
-    # Windmills on the ridges.
-    straw = lin('#c79a52')
+        church(houses, trims, domes, at(s, t), k)
     for s, t, k, spin in ((0.76, 0.5, 4.6, 0.2), (0.84, 0.42, 4.0, 0.5), (0.2, 0.42, 4.4, 0.35)):
-        g = at(s, t) + V((0, 0, -1))
-        houses.add(lathe([(k * 0.62, 0), (k * 0.5, k * 1.6)], 24), white, g)
-        trims.add(lathe([(k * 0.6, 0), (k * 0.55, k * 0.05), (0.05, k * 0.62)], 24), lambda v: mixc(straw, lin('#8d6a34'), 0.5 + 0.5 * math.sin(math.atan2(v.y, v.x) * 12)), g + V((0, 0, k * 1.6)))
-        trims.add(box_mesh(k * 0.2, 0.3, k * 0.4, 0.05), blue, g + V((0, -k * 0.6, 0.6)))
-        hub = g + V((0, -k * 0.72, k * 1.65))
-        for i in range(8):
-            a = i / 8 * math.tau + spin
-            tip = V((math.cos(a), 0, math.sin(a)))
-            side = V((-math.sin(a), 0, math.cos(a)))
-            trims.add(([hub, hub + tip * k * 1.05, hub + tip * k * 1.05 + V((0, 0.12, 0)), hub + V((0, 0.12, 0)), hub + side * 0.12, hub + tip * k * 1.05 + side * 0.12], [(0, 1, 5, 4)]), lin('#7a5836'))
-            trims.add(([hub + tip * k * 0.28, hub + tip * k * 1.0, hub + tip * k * 0.78 + side * k * 0.3 + V((0, 0.2, 0))], [(0, 1, 2)]), lin('#fffaf0'))
+        mill(houses, trims, at(s, t), k, spin)
     houses.done(), trims.done(), domes.done()
     leaves, trunks, flowers = Bag('leaves'), Bag('trunks'), Bag('flowers')
     for i in range(46):
@@ -419,22 +453,8 @@ def isles():
             k = r.uniform(0.35, 0.8)
             flowers.add(BALL2, lin(r.choice(('#d6287e', '#ef5aa8', '#c01f72'))), at_ + V((r.uniform(-0.9, 0.9), r.uniform(-0.3, 0.2), r.uniform(-0.7, 0.7))), scale=k)
     leaves.done(), trunks.done(), flowers.done()
-    # Smaller islands to both sides.
-    at2, _ = land('left', 40, 380, 260, 80, lambda s, t: 95 * math.exp(-((s - 0.55) / 0.26) ** 2) * smooth(0, 0.6, t) + 22, 9, stone, nx=120, ny=50, rough=0.16)
-    small = Bag('small')
-    for s, t, k in ((0.5, 0.45, 6), (0.58, 0.4, 5), (0.42, 0.35, 4.4), (0.66, 0.45, 4.6)):
-        g = at2(s, t)
-        small.add(box_mesh(k * 1.3, k, k + 2, 0.2), white, g - V((0, 0, 2)))
-    g = at2(0.55, 0.55)
-    small.add(lathe([(4.2, 0), (3.4, 10)], 20), white, g)
-    small.add(lathe([(4.4, 0), (0.1, 4.4)], 20), straw, g + V((0, 0, 10)))
-    small.done()
-    land('right', 1640, 1860, 330, 70, lambda s, t: 70 * math.exp(-((s - 0.45) / 0.28) ** 2) * smooth(0, 0.6, t) + 14, 14, stone, nx=100, ny=40, rough=0.2)
     pier(px(1290, 142), 138, 24, 2.3, 0.06)
-    boat((px(1120, 128), 128, 0), 4.2, 0.25, trim='#2f6fb8')
-    boat((px(1420, 170), 128, 0), 3.0, -0.3, hull='#2f6fb8', trim='#f4f0e6', sail=False)
-    boat((px(470, 210), 210, 0), 4.6, 0.1, trim='#d8392b')
-    boat((px(1690, 230), 230, 0), 4.4, -0.2)
+    boat((px(1400, 146), 134, 0), 2.6, -0.3, hull='#2f6fb8', trim='#f4f0e6', sail=False)
     rr = random.Random(3)
     rocks('surf', [(px(rr.uniform(640, 1560), 146), 146 + rr.uniform(-4, 3), rr.uniform(1.0, 3.2)) for _ in range(36)], '#e6c9a0', '#8f6b50', 7)
 
@@ -468,9 +488,11 @@ def palm_tree(bag, trunk, at, k, seed):
         bag.add((verts, faces), mixc(d, l, r.uniform(0.2, 0.9)))
 
 
-def volcano():
-    dark = rock_paint('#8c7f86', '#5f5560', '#37303c', '#5a9a3c', '#2f6b34', line=0.5, wet='#2c2830', strata=0.18)
+def dark_rock():
+    return rock_paint('#8c7f86', '#5f5560', '#37303c', '#5a9a3c', '#2f6b34', line=0.5, wet='#2c2830', strata=0.18)
 
+
+def cone():
     # The mountain itself: a cone with a crater, bare at the top.
     dist, unit = 300, SPAN * 300 / (W / 2)
     cx, cz = px(1080, dist), 0
@@ -501,6 +523,7 @@ def volcano():
             cols.append(c)
     faces = [(j * seg + i, j * seg + (i + 1) % seg, (j + 1) * seg + (i + 1) % seg, (j + 1) * seg + i) for j in range(rings) for i in range(seg)]
     obj('cone', verts, faces, cols, paint('far', 0.95, 0.10, 0.12))
+    MARKS['crater'] = V((cx, dist + 130, top_z * 0.97))
     # A river of lava down one gully.
     lava = Bag('lava', paint('lava', 0.7, 0.2, 0.3, glow=2.2))
     pts = []
@@ -517,18 +540,24 @@ def volcano():
         p, q = pts[j], pts[j + 1]
         lava.add(([p + V((-w0, 0, 0)), p + V((w0, 0, 0)), q + V((w1, 0, 0)), q + V((-w1, 0, 0))], [(3, 2, 1, 0)]), mixc(hot, lin('#ffd05a'), 0.5 + 0.5 * math.sin(j * 1.7)))
     lava.done()
-    # Smoke: big soft balls leaning with the wind.
-    smoke = Bag('smoke', paint('smoke', 1.0, 0.08, 0.05))
+    for j in range(1, len(pts) - 2, 3):
+        window(pts[j] + V((0, -4, 0)), (15 - j * 0.3) * unit, 13 * unit)
+
+
+def puff():
+    """One ball of smoke; the game lets many of them rise from the crater."""
+    smoke = Bag('smoke', paint('smoke', 1.0, 0.06, 0.05))
     r = random.Random(5)
-    for i in range(70):
-        t = i / 70
-        y = top_z + (4 + t * 105) * unit
-        x = cx + (t ** 1.3 * 290 + r.uniform(-1, 1) * (20 + 85 * t)) * unit
-        k = (20 + 50 * t ** 0.8) * unit * r.uniform(0.65, 1.1)
-        warm = mixc(lin('#ffb27a'), lin('#e9dfe6'), smooth(0.0, 0.22, t))
-        smoke.add(BALL3, lambda v, sd=i, w=warm: mixc(mixc(w, lin('#a596ab'), 0.35), w, 0.5 + 0.5 * v.z), (x, dist + 130 + r.uniform(-1, 1) * 60 * unit, y), scale=(k, k, k * 0.85))
+    lit, shade = lin('#f3eaee'), lin('#b3a4b4')
+    for i in range(16):
+        a, up = i * 2.4, 1 - 2 * (i + 0.5) / 16
+        k = r.uniform(0.42, 0.62)
+        smoke.add(BALL3, lambda v: mixc(shade, lit, 0.5 + 0.5 * v.z), (px(944, 60) + math.cos(a) * math.sqrt(1 - up * up) * 2.4, 60 + math.sin(a) * 1.6, 7 + up * 1.9), scale=k * 3.2)
     smoke.done()
 
+
+def huts():
+    dark = dark_rock()
     # Jungle hills in front of it.
     def hills(s, t):
         a = math.exp(-((s - 0.2) / 0.14) ** 2) * 95 + math.exp(-((s - 0.7) / 0.17) ** 2) * 60 + math.exp(-((s - 0.9) / 0.09) ** 2) * 60
@@ -565,16 +594,12 @@ def volcano():
         window((x - 0.4 * k, y - 0.8 * k, 1.75 * k), 0.4 * k, 0.65 * k)
     huts.done()
     pier(px(925, 142), 141, 10, 2.2, 0.0)
-    boat((px(1180, 132), 132, 0), 3.6, 0.3, hull='#b0703c', trim='#e0b84a')
-    # Sea stacks and a low island to each side.
-    land('left', 60, 420, 280, 90, lambda s, t: 90 * math.exp(-((s - 0.5) / 0.24) ** 2) * smooth(0, 0.6, t) + 16, 31, dark, nx=120, ny=50, rough=0.24)
-    land('right', 1700, 1885, 240, 60, lambda s, t: 62 * math.exp(-((s - 0.5) / 0.26) ** 2) * smooth(0, 0.6, t) + 14, 37, dark, nx=80, ny=40, rough=0.26)
     rr = random.Random(4)
     rocks('surf', [(px(rr.uniform(560, 1660), 152), 152 + rr.uniform(-5, 3), rr.uniform(1.2, 3.8)) for _ in range(40)], '#7a6d78', '#352f3a', 9)
 
 
 # ================================================================ the Cold Fjord
-def fjord():
+def fjord(part):
     snow, snow_shade = lin('#f8fcff'), lin('#bcd3ee')
     rock_l, rock_m, rock_d = lin('#97a3b8'), lin('#6d7a93'), lin('#444f69')
 
@@ -592,8 +617,12 @@ def fjord():
             jag = 1 - abs(fbm(s * 9, t * 2.0, 0, 1.0, 3, 4)) * 0.75
             return (base + h * jag) * (0.12 + 0.88 * smooth(0.0, 0.85, t))
         return f
-    land('back', 380, 1888, 520, 260, peaks([(0.16, 0.2, 250), (0.36, 0.17, 325), (0.55, 0.16, 235), (0.74, 0.2, 300), (0.93, 0.14, 200)]), 41, cold(90), nx=420, ny=130, rough=0.12, cliff=0.05)
-    at, u1 = land('near', 620, 1640, 170, 100, lambda s, t: (26 + 120 * math.exp(-((s - 0.2) / 0.17) ** 2) + 84 * math.exp(-((s - 0.84) / 0.14) ** 2) + 36 * math.exp(-((s - 0.52) / 0.2) ** 2)) * (0.3 + 0.7 * smooth(0, 0.7, t)), 47, cold(18, 14), rough=0.14)
+    if part == 'range':
+        tops = [(0.05, 0.09, 150), (0.13, 0.1, 235), (0.23, 0.09, 300), (0.32, 0.08, 210), (0.42, 0.1, 270), (0.53, 0.09, 190), (0.62, 0.1, 320), (0.72, 0.08, 225), (0.82, 0.1, 285), (0.93, 0.09, 170)]
+        land('back', -500, 2388, 520, 260, peaks(tops), 41, cold(90), nx=760, ny=130, rough=0.12, cliff=0.03)
+        return
+    forest = part == 'forest'
+    at, u1 = land('near', *((700, 1350) if forest else (620, 1640)), 170, 100, (lambda s, t: (24 + 150 * math.exp(-((s - 0.42) / 0.22) ** 2) + 70 * math.exp(-((s - 0.78) / 0.14) ** 2)) * (0.3 + 0.7 * smooth(0, 0.7, t))) if forest else lambda s, t: (26 + 120 * math.exp(-((s - 0.2) / 0.17) ** 2) + 84 * math.exp(-((s - 0.84) / 0.14) ** 2) + 36 * math.exp(-((s - 0.52) / 0.2) ** 2)) * (0.3 + 0.7 * smooth(0, 0.7, t)), 47, cold(18, 14), rough=0.14)
     pines = Bag('pines', paint('needles', 0.95, 0.14, 0.8))
     green, deep = lin('#3c7355'), lin('#173b30')
     r = random.Random(6)
@@ -605,10 +634,10 @@ def fjord():
             seg = 11
             rim = [V((math.cos(a / seg * math.tau + sd) * rad * (1 if a % 2 else 0.8), math.sin(a / seg * math.tau + sd) * rad * (1 if a % 2 else 0.8), z0 - (0.03 if a % 2 else 0))) for a in range(seg)]
             pines.add((rim + [V((0, 0, z0 + h))], [(a, (a + 1) % seg, seg) for a in range(seg)]), lambda v, t=t: mixc(mixc(deep, green, 0.5 + v.y * -1.6), snow, 0.75 if v.z > z0 + h * 0.6 else 0.35 * (n3(v.x * 9, v.y * 9, v.z * 9, 1, sd) > 0.05)), at_, scale=k)
-    for i in range(420):
+    for i in range(300 if forest else 420):
         s, t = r.uniform(0.03, 0.97), r.uniform(0.08, 0.85)
         g = at(s, t)
-        if g.z < 2.4 or (0.36 < s < 0.7 and t < 0.42):
+        if g.z < 2.4 or (not forest and 0.36 < s < 0.7 and t < 0.42) or (forest and 0.7 < s < 0.86 and t < 0.4):
             continue
         pine(g - V((0, 0, 0.5)), r.uniform(6.5, 12.5), i)
     pines.done()
@@ -632,6 +661,13 @@ def fjord():
             cabins.add(box_mesh(0.38, 0.1, 0.46, 0.01), lin('#ffd98a'), (x + wx * w * k, y - 0.89 * k, z + 0.52 * k), scale=k)
             window((x + wx * w * k, y - 0.95 * k, z + 0.75 * k), 0.38 * k, 0.46 * k)
         cabins.add(box_mesh(0.3, 0.3, 0.9, 0.02), lin('#5a4a48'), (x + w * 0.45 * k, y, z + 1.9 * k), scale=k)
+    if forest:
+        g = at(0.78, 0.17)
+        cabin(g.x, g.y, max(g.z, 1.0) - 0.2, 3.4, '#b8322a')
+        cabins.done(), roofs.done()
+        rr = random.Random(5)
+        rocks('surf', [(px(rr.uniform(700, 1350), 164), 164 + rr.uniform(-5, 3), rr.uniform(1.0, 3.0)) for _ in range(20)], '#8d9ab2', '#3c4760', 5)
+        return
     for i, (s, t, k) in enumerate(((0.4, 0.13, 3.3), (0.47, 0.2, 3.5), (0.55, 0.12, 3.1), (0.62, 0.2, 3.4), (0.68, 0.12, 3.0), (0.5, 0.36, 3.2))):
         g = at(s, t)
         cabin(g.x, g.y, max(g.z, 1.0) - 0.2, k, colours[i])
@@ -645,23 +681,18 @@ def fjord():
     window(g + V((0, -2.25 * k, 5.2)), 1.2, 2.2)
     cabins.done(), roofs.done()
     pier(px(1135, 156), 156, 20, 2.3, 0.0)
-    boat((px(1010, 140), 140, 0), 3.6, 0.2, hull='#c23a2c', trim='#f4f0e6', sail=False)
-    boat((px(1530, 190), 190, 0), 4.4, -0.2, trim='#c23a2c')
-    # Ice afloat.
-    bergs = Bag('bergs', paint('ice', 0.35, 0.05))
-    a, b = lin('#6fc3e4'), lin('#f4fcff')
-    for i, (u, d, k) in enumerate(((250, 200, 13), (330, 215, 7), (520, 180, 6), (1740, 200, 10), (1830, 215, 6), (150, 240, 8))):
-        q = [v * (1 + 0.5 * n3(v.x, v.y, v.z, 1.0, i * 5 + 1) + 0.18 * n3(v.x, v.y, v.z, 2.7, i)) for v in BALL3[0]]
-        q = [V((v.x, v.y, round(v.z * 4) / 4 * 0.5 + v.z * 0.5)) for v in q]
-        bergs.add((q, BALL3[1]), lambda v, i=i: mixc(a, b, 0.4 + 0.8 * v.z + 0.4 * n3(v.x, v.y, v.z, 2, i)), (px(u, d), d, 0), scale=(k, k * 0.7, k * 0.85))
-    bergs.done()
+    boat((px(1010, 140), 146, 0), 2.8, 0.2, hull='#c23a2c', trim='#f4f0e6', sail=False)
     rr = random.Random(9)
-    rocks('surf', [(px(rr.uniform(620, 1640), 164), 164 + rr.uniform(-5, 3), rr.uniform(1.0, 3.0)) for _ in range(30)], '#8d9ab2', '#3c4760', 5)
+    rocks('surf', [(px(rr.uniform(*(620, 1640) if part == 'cabins' else (700, 1350)), 164), 164 + rr.uniform(-5, 3), rr.uniform(1.0, 3.0)) for _ in range(30)], '#8d9ab2', '#3c4760', 5)
 
 
 # ================================================================ Shipwreck Cove
-def wreck():
-    grey = rock_paint('#b3a392', '#857868', '#4d463f', '#8a9a55', '#5f7a45', line=0.3, wet='#332f2c', strata=0.25)
+def grey_rock():
+    return rock_paint('#b3a392', '#857868', '#4d463f', '#8a9a55', '#5f7a45', line=0.3, wet='#332f2c', strata=0.25)
+
+
+def lighthouse():
+    grey = grey_rock()
     at, u = land('cliff', 560, 980, 190, 90, lambda s, t: (95 + 75 * math.exp(-((s - 0.55) / 0.26) ** 2)) * (0.72 + 0.28 * smooth(0, 0.6, t)), 61, grey, nx=200, cliff=0.09, rough=0.12)
     # The lighthouse.
     g = at(0.55, 0.38) - V((0, 0, 1.5))
@@ -679,13 +710,24 @@ def wreck():
         a = i / 12 * math.tau
         tower.add(lathe([(0.02, 0), (0.02, 0.32)], 5), lin('#3b3a44'), g + V((math.cos(a) * 0.8 * k, math.sin(a) * 0.8 * k, z + 0.1 * k)), scale=k)
     window(g + V((0, -0.5 * k, z + 0.5 * k)), 0.9 * k, 0.75 * k)
+    MARKS['lamp'] = g + V((0, 0, z + 0.5 * k))
     tower.add(box_mesh(2.6, 1.6, 1.2, 0.05), white, g + V((2.0 * k, 0, -0.3 * k)), scale=k)
     tower.add(([V((-1.45, -0.95, 0)), V((1.45, -0.95, 0)), V((1.45, 0, 0.8)), V((-1.45, 0, 0.8)), V((-1.45, 0.95, 0)), V((1.45, 0.95, 0))], [(0, 1, 2, 3), (3, 2, 5, 4), (0, 3, 4), (1, 5, 2)]), lin('#b5502f'), g + V((2.0 * k, 0, 0.9 * k)), scale=k)
     for wx in (1.4, 2.6):
         tower.add(box_mesh(0.36, 0.1, 0.42, 0.02), lin('#4f6a86'), g + V((wx * k, -0.82 * k, 0.15 * k)), scale=k)
         window(g + V((wx * k, -0.9 * k, 0.36 * k)), 0.36 * k, 0.42 * k)
     tower.done()
+    rr = random.Random(2)
+    rocks('surf', [(px(rr.uniform(560, 980), 184), 184 + rr.uniform(-5, 3), rr.uniform(1.5, 4.5)) for _ in range(24)], '#94877a', '#3a3430', 3)
+    tufts, trunks = Bag('tufts'), Bag('trunks')
+    r = random.Random(4)
+    for i in range(26):
+        g = at(r.uniform(0.12, 0.9), r.uniform(0.2, 0.6))
+        blob_tree(tufts, trunks, g - V((0, 0, 1)), r.uniform(4, 7.5), i, ('#4a6a3a', '#93a85a'), slim=1.3)
+    tufts.done(), trunks.done()
 
+
+def ship():
     # The wreck: a big hull, broken in two, lying on the rocks.
     old, dark, pale = lin('#8a6a4c'), lin('#463425'), lin('#b59a78')
 
@@ -780,8 +822,11 @@ def wreck():
     torn(m1, (-3.4, -0.1, 5.5), (-1.0, -0.1, 5.85), 2.6, 2)
     torn(m1, (-1.1, 0.0, 4.2), (1.2, 0.0, 4.85), 1.9, 5, '#d9b9a0')
     timber.done(), cloth.done()
+    reef()
 
-    # Stacks, an arch of rock and dark reefs.
+
+def stacks():
+    # Stacks of rock and dark reefs.
     stack = Bag('stacks')
     a, b = lin('#a89a8a'), lin('#4a433e')
 
@@ -796,34 +841,128 @@ def wreck():
         v = [V((q.x * (1 + 0.42 * fbm(q.x, q.y, q.z * 2.2, 1.3, sd, 4)), q.y * (1 + 0.42 * fbm(q.x, q.y, q.z * 2.2, 1.3, sd, 4)), q.z)) for q in v]
         un = SPAN * dist_ / (W / 2)
         stack.add((v, f), lambda q: mixc(mixc(b, a, 0.45 + 0.5 * fbm(q.x, q.y, q.z * 5, 1.6, sd, 3) + 0.25 * math.sin(q.z * 30)), lin('#7f9450'), 0.8 * smooth(0.93, 1.0, q.z)), (px(u_, dist_), dist_, 0), scale=(w * un, w * un, h * un))
-    for spec in ((1590, 185, 44, 230, 3), (1668, 200, 30, 150, 5), (1010, 200, 26, 120, 8), (400, 230, 46, 190, 11), (330, 245, 28, 110, 13), (1770, 300, 60, 130, 17), (150, 330, 56, 120, 19)):
+    for spec in ((760, 185, 44, 190, 3), (838, 200, 30, 130, 5), (960, 200, 40, 235, 8), (1060, 190, 34, 160, 11), (1125, 205, 24, 95, 13), (680, 215, 26, 85, 17)):
         pillar(*spec)
     stack.done()
-    land('reef', 1040, 1560, 162, 40, lambda s, t: (13 + 20 * abs(fbm(s * 8, t * 3, 0, 1.0, 5, 3)) * 2.4) * smooth(0, 0.3, t) * (1 - smooth(0.7, 1, t)), 71, rock_paint('#8a7d70', '#5c534b', '#332e2b', wet='#25221f'), nx=200, ny=40, rough=0.4)
+    land('reef', 640, 1170, 178, 40, lambda s, t: (9 + 16 * abs(fbm(s * 8, t * 3, 0, 1.0, 5, 3)) * 2.4) * smooth(0, 0.3, t) * (1 - smooth(0.7, 1, t)), 77, rock_paint('#8a7d70', '#5c534b', '#332e2b', wet='#25221f'), nx=200, ny=40, rough=0.4)
+    rr = random.Random(6)
+    rocks('surf', [(px(rr.uniform(650, 1160), 172), 172 + rr.uniform(-8, 4), rr.uniform(1.4, 4.0)) for _ in range(30)], '#94877a', '#3a3430', 6)
+
+
+def reef():
+    land('reef', 1000, 1560, 162, 40, lambda s, t: (13 + 20 * abs(fbm(s * 8, t * 3, 0, 1.0, 5, 3)) * 2.4) * smooth(0, 0.3, t) * (1 - smooth(0.7, 1, t)), 71, rock_paint('#8a7d70', '#5c534b', '#332e2b', wet='#25221f'), nx=200, ny=40, rough=0.4)
     rr = random.Random(2)
-    rocks('surf', [(px(rr.uniform(1040, 1560), 146), 146 + rr.uniform(-10, 4), rr.uniform(1.4, 4.2)) for _ in range(34)] + [(px(rr.uniform(560, 980), 184), 184 + rr.uniform(-5, 3), rr.uniform(1.5, 4.5)) for _ in range(20)], '#94877a', '#3a3430', 3)
-    tufts, trunks = Bag('tufts'), Bag('trunks')
-    r = random.Random(4)
-    for i in range(26):
-        g = at(r.uniform(0.12, 0.9), r.uniform(0.2, 0.6))
-        blob_tree(tufts, trunks, g - V((0, 0, 1)), r.uniform(4, 7.5), i, ('#4a6a3a', '#93a85a'), slim=1.3)
-    tufts.done(), trunks.done()
-    boat((px(840, 165), 165, 0), 3.4, 0.4, hull='#7a4a32', trim='#e0b84a')
+    rocks('surf', [(px(rr.uniform(1020, 1560), 146), 146 + rr.uniform(-10, 4), rr.uniform(1.4, 4.2)) for _ in range(34)], '#94877a', '#3a3430', 3)
+
+
+# ================================================================ the painted coast's neighbours, and shapes for all worlds
+def rosy_rock():
+    return rock_paint('#f0cdb2', '#cfa58d', '#93726a', '#97b548', '#5f8c36', line=0.36, wet='#6f5a54', strata=0.1)
+
+
+def cape():
+    """A green cape with cypresses, to go with the painted coast."""
+    at, _ = land('cape', 640, 1240, 160, 90, lambda s, t: (40 + 118 * math.exp(-((s - 0.36) / 0.17) ** 2) + 74 * math.exp(-((s - 0.68) / 0.16) ** 2)) * (0.35 + 0.65 * smooth(0, 0.55, t)), 31, rosy_rock(), nx=240, rough=0.13)
+    leaves, trunks = Bag('leaves'), Bag('trunks')
+    r = random.Random(14)
+    for i in range(120):
+        s, t = r.uniform(0.07, 0.95), r.uniform(0.2, 0.62)
+        g = at(s, t)
+        # Room for the house and for bare green slopes.
+        if g.z < 3 or (0.6 < s < 0.8 and t < 0.42) or fbm(s * 5, t * 3, 0, 1.0, 88, 2) < -0.03:
+            continue
+        if i % 4 == 0:
+            cypress(leaves, g - V((0, 0, 0.4)), r.uniform(5.5, 9.5), i)
+        else:
+            blob_tree(leaves, trunks, g - V((0, 0, 0.5)), r.uniform(2.3, 4.0), i, r.choice((('#4f7f33', '#9cc054'), ('#3f6f35', '#7fab48'))))
+    # One house with a tiled roof.
+    g = at(0.7, 0.3)
+    house, k = Bag('house'), 2.7
+    house.add(box_mesh(2.6, 1.8, 2.8, 0.05), lin('#fbeedb'), g - V((0, 0, 1.2 * k)), scale=k)
+    house.add(([V((-1.5, -1.1, 1.5)), V((1.5, -1.1, 1.5)), V((1.5, 0, 2.3)), V((-1.5, 0, 2.3)), V((-1.5, 1.1, 1.5)), V((1.5, 1.1, 1.5)), V((-1.3, -0.9, 1.5)), V((-1.3, 0.9, 1.5))], [(0, 1, 2, 3), (3, 2, 5, 4), (0, 3, 4), (1, 5, 2)]), lambda v: mixc(lin('#e0703a'), lin('#b04e28'), 0.5 + 0.5 * math.sin(v.x * 18)), g, scale=k)
+    for wx in (-0.6, 0.6):
+        house.add(box_mesh(0.4, 0.1, 0.5, 0.02), lin('#6d8295'), g + V((wx * k, -0.92 * k, 0.5 * k)), scale=k)
+        window(g + V((wx * k, -1.0 * k, 0.75 * k)), 0.4 * k, 0.5 * k)
+    house.done(), leaves.done(), trunks.done()
+    rocks('surf', [(px(r.uniform(640, 1240), 155), 155 + r.uniform(-5, 3), r.uniform(1.2, 3.8)) for _ in range(30)], '#e2bfa6', '#7d6259', 11)
+
+
+def palms():
+    """A flat sandy island with leaning palms."""
+    at, _ = land('sand', 740, 1150, 140, 46, lambda s, t: (13 + 9 * math.exp(-((s - 0.5) / 0.3) ** 2)) * (0.25 + 0.75 * smooth(0, 0.6, t)), 27, rock_paint('#f6dfa8', '#e6c88a', '#c19a63', '#8fb84a', '#5a8f3a', line=0.86, wet='#c9a873'), nx=180, ny=60, cliff=0.3, rough=0.05, foot=0.8, steep_t=0.5)
+    leaves, trunks, crowns = Bag('leaves'), Bag('trunks'), Bag('palms', paint('leafy', 0.8, 0.1))
+    r = random.Random(21)
+    for i in range(15):
+        g = at(r.gauss(0.48, 0.17), r.uniform(0.3, 0.8))
+        palm_tree(crowns, trunks, g - V((0, 0, 0.5)), r.uniform(10, 17), i + 60)
+    for i in range(16):
+        blob_tree(leaves, trunks, at(r.gauss(0.48, 0.16), r.uniform(0.4, 0.8)) - V((0, 0, 1.6)), r.uniform(3.2, 5.2), i, ('#2f6b34', '#7fb84a'))
+    leaves.done(), trunks.done(), crowns.done()
+    rocks('surf', [(px(r.uniform(760, 1130), 137), 137 + r.uniform(-2, 3), r.uniform(0.7, 1.9)) for _ in range(12)], '#7a6d78', '#352f3a', 13)
+
+
+def bergs():
+    """Three pieces of ice afloat."""
+    ice = Bag('bergs', paint('ice', 0.5, 0.03), True)
+    r = random.Random(17)
+    for u_, k, tall in ((860, 9, 1.0), (985, 14, 1.25), (1090, 7, 0.8)):
+        v, f = BALL2
+        pts = []
+        for q in v:
+            q = V((q.x * 1.25, q.y, max(q.z, -0.2) * tall))
+            pts.append(q * (1 + 0.5 * n3(q.x, q.y, q.z, 1.5, u_)))
+        ice.add((pts, f), lambda q: mixc(lin('#7fc4e4'), lin('#f9fdff'), smooth(-0.05, 0.45, q.z)), (px(u_, 150), 150 + r.uniform(-3, 6), 0), r.uniform(0, 3), k)
+    ice.done()
+
+
+def ridge(kind):
+    """Low land far away, in the colours of its world."""
+    rock, seed = {'coast': (rosy_rock, 51), 'isles': (pale_rock, 57), 'volcano': (dark_rock, 63), 'wreck': (grey_rock, 69)}[kind]
+    r = random.Random(seed)
+    tops = [(r.uniform(0.1, 0.9), r.uniform(0.07, 0.16), r.uniform(40, 120)) for _ in range(7)]
+    land('ridge', 200, 1688, 420, 200, lambda s, t: (16 + max(a * math.exp(-((s - c) / w) ** 2) for c, w, a in tops)) * (0.3 + 0.7 * smooth(0, 0.6, t)), seed, rock(), nx=460, ny=90, cliff=0.1, rough=0.2)
+
+
+def sail(hull, trim, turn, sail=True):
+    return lambda: boat((px(944, 140), 140, -0.95), 4.0, turn, hull=hull, trim=trim, sail=sail)
 
 
 # ---------------------------------------------------------------- light, camera, render
+#: What there is to render: the model, the distance of its front shore, and how wide the picture gets (pixels).
+CARDS = {
+    'isles-village': (isles, 150, 1150), 'isles-chapel': (chapel, 150, 520), 'isles-ridge': (lambda: ridge('isles'), 420, 760),
+    'volcano-cone': (cone, 360, 900), 'volcano-huts': (huts, 146, 1150), 'volcano-palms': (palms, 140, 520), 'volcano-ridge': (lambda: ridge('volcano'), 420, 640),
+    'fjord-range': (lambda: fjord('range'), 520, 1500), 'fjord-cabins': (lambda: fjord('cabins'), 160, 1150), 'fjord-forest': (lambda: fjord('forest'), 165, 760), 'fjord-bergs': (bergs, 145, 460),
+    'wreck-light': (lighthouse, 184, 700), 'wreck-ship': (ship, 144, 900), 'wreck-stacks': (stacks, 172, 760), 'wreck-ridge': (lambda: ridge('wreck'), 420, 640),
+    'coast-cape': (cape, 155, 900), 'coast-ridge': (lambda: ridge('coast'), 420, 640),
+    'boat-blue': (sail('#f4f0e6', '#2f6fb8', 0.25), 140, 170), 'boat-red': (sail('#f7f1e4', '#d8392b', -0.35), 140, 170), 'boat-motor': (sail('#2f6fb8', '#f4f0e6', 0.3, False), 140, 130),
+    'puff': (puff, 60, 220),
+}
+
+
 def main():
-    world, out = sys.argv[1], sys.argv[2]
+    card, out = sys.argv[1], sys.argv[2]
     share = float(sys.argv[3]) if len(sys.argv) > 3 else 1.0
     samples = int(sys.argv[4]) if len(sys.argv) > 4 else 64
+    build, ref, wide = CARDS[card]
     bpy.ops.wm.read_factory_settings(use_empty=True)
     MATS.clear()
-    {'isles': isles, 'volcano': volcano, 'fjord': fjord, 'wreck': wreck}[world]()
+    build()
     sc = bpy.context.scene
+
+    def spot(p):
+        """Where a point lands in the plane of the picture, in pixels of a picture W wide (rows from the top, horizon at HORIZON * H)."""
+        return (p.x / (SPAN * p.y) + 1) * W / 2, HORIZON * H + (EYE - p.z) / (SPAN * p.y) * W / 2
+    seen = [spot(o.matrix_world @ v.co) for o in sc.objects if o.type == 'MESH' for v in o.data.vertices if v.co.z > -0.3 or card == 'puff']
+    pad = 8 * (max(q[0] for q in seen) - min(q[0] for q in seen)) / wide
+    u0, u1 = min(q[0] for q in seen) - pad, max(q[0] for q in seen) + pad
+    v0, v1 = min(q[1] for q in seen) - pad, max(q[1] for q in seen) + pad
     cam = bpy.data.cameras.new('cam')
-    cam.angle = FOV
+    cam.sensor_fit = 'HORIZONTAL'
+    cam.angle = 2 * math.atan(SPAN * (u1 - u0) / W)
     cam.clip_end = 3000
-    cam.shift_y = (HORIZON - 0.5) * H / W
+    cam.shift_x = ((u0 + u1) / 2 - W / 2) / (u1 - u0)
+    cam.shift_y = (HORIZON * H - (v0 + v1) / 2) / (u1 - u0)
     co = bpy.data.objects.new('cam', cam)
     co.location, co.rotation_euler = (0, 0, EYE), (math.pi / 2, 0, 0)
     sc.collection.objects.link(co)
@@ -839,49 +978,47 @@ def main():
     w.use_nodes = True
     w.node_tree.nodes['Background'].inputs[0].default_value = (0.46, 0.66, 1.0, 1)
     w.node_tree.nodes['Background'].inputs[1].default_value = 0.72
-    # The sea throws light back up under the cliffs.
-    sea = obj('sea', [V((-3000, -200, 0)), V((3000, -200, 0)), V((3000, 3000, 0)), V((-3000, 3000, 0))], [(0, 1, 2, 3)], lin('#3aa9cf'))
-    # In the picture it cuts off what is under water and leaves a hole for the painted sea.
-    sea.is_holdout = True
+    if card != 'puff':
+        # The sea throws light back up under the cliffs; in the picture it cuts off what is under water.
+        sea = obj('sea', [V((-3000, -200, 0)), V((3000, -200, 0)), V((3000, 3000, 0)), V((-3000, 3000, 0))], [(0, 1, 2, 3)], lin('#3aa9cf'))
+        sea.is_holdout = True
     sc.render.engine = 'CYCLES'
     sc.cycles.samples = samples
     sc.cycles.use_denoising = True
     sc.cycles.max_bounces = 4
     sc.render.film_transparent = True
     sc.view_settings.view_transform = 'Standard'
-    sc.render.resolution_x, sc.render.resolution_y = round(W * share), round(H * share)
+    wpx, hpx = round(wide * share), round(wide * share * (v1 - v0) / (u1 - u0))
+    sc.render.resolution_x, sc.render.resolution_y = wpx, hpx
     sc.render.image_settings.file_format = 'PNG'
     sc.render.image_settings.color_mode = 'RGBA'
-    sc.render.filepath = f'{out}/{world}-land.png'
+    sc.render.filepath = f'{out}/{card}.png'
     bpy.ops.render.render(write_still=True)
 
-    # Which windows can be seen, and where in the picture.
-    from bpy_extras.object_utils import world_to_camera_view
+    # Which windows can be seen, and where in the picture (shares of its width and height).
     bpy.context.view_layer.update()
     dg = bpy.context.evaluated_depsgraph_get()
-    seen = []
+
+    def share_of(p):
+        u, v = spot(p)
+        return (u - u0) / (u1 - u0), (v - v0) / (v1 - v0)
+    lit = []
     for p, ww, hh in WINDOWS:
         q = p + V((0, -0.35, 0))
         d = co.location - q
-        hit, *_ = sc.ray_cast(dg, q, d.normalized(), distance=d.length - 1)
-        c = world_to_camera_view(sc, co, p)
-        if hit or not 0 < c.x < 1:
+        if sc.ray_cast(dg, q, d.normalized(), distance=d.length - 1)[0]:
             continue
+        x, y = share_of(p)
         k = W / 2 / (SPAN * p.y)
-        seen.append([round(c.x * W, 1), round((1 - c.y) * H, 1), round(ww * k / 2, 1), round(hh * k / 2, 1)])
-    json.dump(seen, open(f'{out}/{world}-windows.json', 'w'))
-    # Distance per pixel, on a coarse grid, for the haze.
-    gw, gh = W // 4, H // 4
-    depth = np.full((gh, gw), 1e4, np.float32)
-    for j in range(gh):
-        for i in range(gw):
-            u, v = (i + 0.5) / gw * 2 - 1, HORIZON - (j + 0.5) / gh
-            ray = V((u * SPAN, 1.0, v * H / (W / 2) * SPAN)).normalized()
-            hit, loc, *_ = sc.ray_cast(dg, co.location + ray * 20, ray, distance=2500)
-            if hit:
-                depth[j, i] = loc.y
-    np.save(f'{out}/{world}-depth.npy', depth)
-    print(f'{world}: {len(seen)} windows of {len(WINDOWS)} seen')
+        lit.append([round(x, 4), round(y, 4), round(ww * k / 2 / (u1 - u0), 4), round(hh * k / 2 / (v1 - v0), 4)])
+    metre = SPAN * ref / (W / 2)
+    json.dump({
+        'w': round((u1 - u0) * metre, 2), 'h': round((v1 - v0) * metre, 2),
+        # Where the surface of the sea at the front shore is, as a share of the height from the top.
+        'foot': round((spot(V((0, ref, 0)))[1] - v0) / (v1 - v0), 4),
+        'windows': lit, 'marks': {k: [round(q, 4) for q in share_of(p)] for k, p in MARKS.items()},
+    }, open(f'{out}/{card}.json', 'w'))
+    print(f'{card}: {wpx} x {hpx}, {len(lit)} windows of {len(WINDOWS)} seen')
 
 
 main()

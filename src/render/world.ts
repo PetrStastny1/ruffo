@@ -1,7 +1,7 @@
 import {
   ACESFilmicToneMapping, AmbientLight, Box3, BufferGeometry, Float32BufferAttribute, LineBasicMaterial, LineSegments, Vector3, PMREMGenerator, MeshBasicMaterial, type InstancedMesh, AnimationAction, AnimationClip, AnimationMixer, BoxGeometry, CanvasTexture, Color, ConeGeometry,
   CylinderGeometry, DirectionalLight, DoubleSide, Fog, Group, HemisphereLight, Mesh, MeshStandardMaterial, Object3D,
-  PerspectiveCamera, PlaneGeometry, RepeatWrapping, Scene, ShaderMaterial, SphereGeometry, SRGBColorSpace, TorusGeometry, WebGLRenderer,
+  PerspectiveCamera, PlaneGeometry, RepeatWrapping, Scene, SphereGeometry, SRGBColorSpace, TorusGeometry, WebGLRenderer,
 } from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
@@ -18,7 +18,7 @@ import { Gadgets } from './gadgets.ts'
 import { loadAccessories, Wardrobe } from './accessories.ts'
 import type { Wearing } from '../game/logic/rewards.ts'
 import { Backdrop } from './backdrop.ts'
-import { worldOf } from '../content/recipes.ts'
+import { worldOf, type WorldId } from '../content/recipes.ts'
 import { lookOf, type Look } from '../content/looks.ts'
 import { STYLES } from '../content/styles.ts'
 import { Flakes } from './flakes.ts'
@@ -49,30 +49,8 @@ function stoneTexture(): CanvasTexture {
   return t
 }
 
-const SEA_VERT = `varying vec2 vUv; varying vec3 vPos; void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position,1.); vPos = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`
-const SEA_FRAG = `uniform float uTime; uniform vec3 uTint, uHazeColour; uniform vec3 uWater; uniform float uHaze, uColour, uGlint, uWaterAmount; varying vec2 vUv; varying vec3 vPos;
-void main(){
-  float d = clamp(-vPos.z / 30.0, 0.0, 1.0);
-  // Turquoise shallows by the quays, deeper blue further out, then the painted sea of the backdrop.
-  vec3 shallow = vec3(0.07,0.66,0.72), deep = vec3(0.05,0.50,0.72), far = vec3(0.30,0.70,0.89);
-  vec3 col = mix(shallow, deep, smoothstep(-1.0, -9.0, vPos.z));
-  col = mix(col, far, smoothstep(0.3, 1.0, d));
-  // Long lazy streaks of light, and small glints on top.
-  float bend = sin(vPos.x*0.35 + uTime*0.25) * 1.4;
-  float s1 = sin(vPos.z*2.3 + bend + sin(vPos.x*0.8 - uTime*0.4)*0.9);
-  float streak = smoothstep(0.86, 1.0, s1) * (0.5 + 0.5*sin(vPos.x*1.1 + vPos.z*0.6 + uTime*0.7));
-  float w = sin(vPos.x*1.3 + uTime*1.6) * sin(vPos.z*1.9 - uTime*1.1);
-  float glint = smoothstep(0.9, 1.0, w);
-  // Recoloured the way the backdrop is (its colours are linear), then the light on the waves.
-  col = pow(col, vec3(2.2));
-  col = mix(vec3(dot(col, vec3(0.3, 0.55, 0.15))), col, uColour) * uTint;
-  col = mix(col, uWater*(1.0 - 0.45*(1.0 - d)), uWaterAmount);
-  col = mix(col, uHazeColour, uHaze * smoothstep(0.1, 0.9, d) * (1.0 - 0.45*uWaterAmount));
-  col = pow(col, vec3(1.0/2.2));
-  col += (streak*0.10 + glint*0.14) * (1.0 - d) * uGlint;
-  // Fades out towards the painted sea of the backdrop.
-  gl_FragColor = vec4(col, 1.0 - smoothstep(0.55, 1.0, d));
-}`
+/** How much of every metre up goes into tilting the camera instead of lifting it. */
+const TILT = 0.08
 
 /** Where Ruffo lives between levels: a quay with room for his statue. */
 const HOME: Level = {
@@ -99,8 +77,7 @@ const TITLE_TALL: Subject = { x: 7, y: 2.4, w: 2.6, h: 3.2, turn: 0.05 }
 export class World {
   readonly renderer: WebGLRenderer
   readonly scene = new Scene()
-  readonly camera = new PerspectiveCamera(38, 1, 0.1, 400)
-  private sea: ShaderMaterial
+  readonly camera = new PerspectiveCamera(38, 1, 0.1, 30000)
   private ruffo = new Group()
   private model: Object3D | null = null
   private mixer: AnimationMixer | null = null
@@ -168,14 +145,6 @@ export class World {
     Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 16, bottom: -10, near: 1, far: 70 })
     this.scene.add(sun, sun.target)
     this.sunLight = sun
-    this.sea = new ShaderMaterial({ uniforms: {
-      uTime: { value: 0 }, uTint: { value: new Vector3(1, 1, 1) }, uHazeColour: { value: new Color() }, uHaze: { value: 0 }, uColour: { value: 1 }, uGlint: { value: 1 },
-      uWater: { value: new Color() }, uWaterAmount: { value: 0 },
-    }, vertexShader: SEA_VERT, fragmentShader: SEA_FRAG, transparent: true, depthWrite: false })
-    const sea = new Mesh(new PlaneGeometry(600, 60), this.sea)
-    sea.rotation.x = -Math.PI / 2
-    sea.position.set(150, -0.05, -15)
-    this.scene.add(sea)
     this.scene.add(this.ruffo)
     this.actors = new Actors()
     this.backdrop = new Backdrop(this.scene, import.meta.env.BASE_URL)
@@ -187,18 +156,9 @@ export class World {
   private sunLight: DirectionalLight
 
   /** Light, sea and sky for the level's time of day. */
-  private setLook(look: Look, startX: number): void {
+  private setLook(look: Look, world: WorldId, startX: number): void {
     this.look = look
-    this.backdrop.set(look, startX)
-    const land = new Vector3(...look.land)
-    const u = this.sea.uniforms
-    u.uTint.value.copy(land)
-    u.uColour.value = look.colour
-    u.uHaze.value = look.haze?.amount ?? 0
-    if (look.haze) u.uHazeColour.value.set(look.haze.colour)
-    u.uWaterAmount.value = look.water?.amount ?? 0
-    if (look.water) u.uWater.value.set(look.water.colour)
-    u.uGlint.value = look.night ? 0.45 : look.rain ? 0.5 : 1
+    this.backdrop.set(look, world, startX)
     this.scene.background = new Color('#5aa5e0').multiply(new Color(...look.sky))
     this.scene.fog = new Fog(new Color('#a9d8f0').multiply(new Color(...look.land)), 30, 90)
     this.scene.environmentIntensity = look.ambient.env
@@ -235,7 +195,7 @@ export class World {
     this.shells = []
     this.trophy = null
     this.reset(run)
-    this.setLook(lookOf(run.level.id), run.level.start.x)
+    this.setLook(lookOf(run.level.id), worldOf(run.level.id), run.level.start.x)
     if (run !== this.homeRun) this.view = null
     this.statue = null
     this.camera.clearViewOffset()
@@ -553,7 +513,6 @@ export class World {
   /** Draw one frame. `at` is Ruffo's position blended between the last two rule ticks (`tick`, a fraction), so motion stays smooth on any screen rate. */
   frame(run: Run, dt: number, at: { x: number; y: number } = run.ruffo, tick = run.ticks): void {
     this.time += dt
-    this.sea.uniforms.uTime.value = this.time
     this.coast?.frame(this.time, at.x)
     this.gadgets?.frame(run, dt, this.time, tick)
     const r = run.ruffo
@@ -629,7 +588,7 @@ export class World {
       this.ruffo.rotation.y = this.homeTurn
       this.placeEye(Math.min(1, dt * 4.5))
       this.camX = this.eye.x
-      this.backdrop.frame(this.camera.position.x, this.camera.position.y, this.camera.position.z, this.time)
+      this.backdrop.frame(this.camera, this.time)
       this.sunLight.position.copy(this.sunFrom).setX(this.eye.x + this.sunFrom.x)
       this.sunLight.target.position.set(this.eye.x, 0, 0)
       this.renderer.render(this.scene, this.camera)
@@ -645,9 +604,10 @@ export class World {
     const targetY = Math.max(2.2, at.y + 1.8 + (falling ? r.vy * 0.2 : 0))
     this.camY += (targetY - this.camY) * Math.min(1, dt * (falling ? 9 : 4))
     const dist = portrait ? 14 : 10.5
-    this.camera.position.set(this.camX, this.camY + 0.9, dist)
+    // The higher Ruffo gets, the less the camera looks down: the horizon sinks a little, and the whole picture lives with the jump.
+    this.camera.position.set(this.camX, this.camY + 0.9 - (this.camY - 2.2) * TILT, dist)
     this.camera.lookAt(this.camX, this.camY + 0.4, 0)
-    this.backdrop.frame(this.camX, this.camY + 0.9, this.camera.position.z, this.time)
+    this.backdrop.frame(this.camera, this.time)
     this.flakes?.frame(this.time, this.camX, this.camY)
     if (this.rain) this.rain.position.set(this.camX, this.camY - 5 - ((this.time * 17) % 3.77) + 3, 0)
     this.sunLight.position.copy(this.sunFrom).setX(this.camX + this.sunFrom.x)
