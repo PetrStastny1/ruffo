@@ -13,6 +13,7 @@ const block = (x: number, y: number, w = 1, h = 1) => ({ x, y, w, h })
 const REST = 19.9
 const coast1: Level = {
   id: 'coast-1',
+  gentle: true,
   solids: [
     quay(0, 16.2),
     block(9.4, 1, 2.2, 1),

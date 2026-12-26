@@ -14,12 +14,16 @@ import { Screens } from './screens.ts'
 
 // The run: clock, input, HUD, and what happens before and after it. Menus and cards live in screens.ts.
 
+const JUMP = [' ', 'arrowup', 'w'], PECK = ['x', 'j', 'k', 'shift']
+
 export class App {
   private world: World
   private run: Run
   private input: Input = { left: false, right: false, jump: false, peck: false }
   private keys = new Set<string>()
   private touch = { left: false, right: false, jump: false, peck: false }
+  /** Pressed since the last rule tick: a tap shorter than one picture still counts. */
+  private tapped = { jump: false, peck: false }
   private acc = 0
   private prev = { x: 0, y: 0 }
   private last = 0
@@ -77,10 +81,12 @@ export class App {
         else this.screens.escape()
         return
       }
-      if (e.key === 'Enter' && !(document.activeElement instanceof HTMLButtonElement)) document.querySelector<HTMLButtonElement>('.card .btn.wide, .screen.title .btn.big')?.click()
+      if (e.key === 'Enter' && !(document.activeElement instanceof HTMLButtonElement)) document.querySelector<HTMLButtonElement>('.card .btn.wide, .card .choice .btn, .screen.title .btn.big')?.click()
       // The pause button keeps the focus after a click; the space bar has to jump, not press it again.
       if (this.playing && !this.paused && !this.run.done && !this.run.over) (document.activeElement as HTMLElement | null)?.blur()
-      this.keys.add(e.key.toLowerCase())
+      const key = e.key.toLowerCase()
+      if (!e.repeat) { if (JUMP.includes(key)) this.tap('jump'); if (PECK.includes(key)) this.tap('peck') }
+      this.keys.add(key)
       this.begin()
     })
     addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()))
@@ -105,8 +111,8 @@ export class App {
     const first = this.beginner
     await Promise.all([this.world.loadRuffo(`${import.meta.env.BASE_URL}models/ruffo.glb`), this.world.ready('coast')])
     this.world.dress(this.save.wearing)
-    // ?level=3 opens a level directly, in development and in shared links to the preview.
-    const asked = Math.floor(Number(new URLSearchParams(location.search).get('level')))
+    // ?level=3 opens a level directly, in development and in shared links to the preview; the portals' builds do not have it.
+    const asked = this.anyLevel ? Math.floor(Number(new URLSearchParams(location.search).get('level'))) : 0
     if (asked >= 1 && asked <= levels.length) await this.play(asked - 1)
     // Who has not finished anything yet starts playing at once; the title waits behind the pause button.
     else if (first) await this.play(0)
@@ -116,6 +122,8 @@ export class App {
     this.platform.loadingStop()
     boot.done()
   }
+
+  private get anyLevel(): boolean { return !import.meta.env.VITE_PLATFORM && new URLSearchParams(location.search).has('level') }
 
   /** Has not finished a single level. */
   private get beginner(): boolean { return Object.keys(this.save.stars).length === 0 }
@@ -138,24 +146,37 @@ export class App {
     const mk = (cls: string, html: string, key: keyof typeof this.touch) => {
       const b = el('button', `tbtn ${cls}`, html)
       b.setAttribute('aria-label', t(key))
-      // Pointer capture keeps the button held while the thumb slides a little off it.
-      b.addEventListener('pointerdown', (e) => {
-        e.preventDefault()
-        b.setPointerCapture(e.pointerId)
-        this.touch[key] = true
-        this.begin()
-      })
-      for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, (e) => { e.preventDefault(); this.touch[key] = false })
       b.addEventListener('contextmenu', (e) => e.preventDefault())
       return b
     }
-    const left = el('div', 'pad-left')
-    left.append(mk('dir left', icon('back', 34), 'left'), mk('dir right', icon('forth', 34), 'right'))
+    /** Held as long as the thumb is down, also when it slides off (pointer capture). */
+    const hold = (b: HTMLElement, key: 'jump' | 'peck') => {
+      const set = (on: boolean) => { this.touch[key] = on; b.classList.toggle('held', on) }
+      b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); set(true); this.tap(key); this.begin() })
+      for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, (e) => { e.preventDefault(); set(false) })
+      return b
+    }
+    const left = el('div', 'pad-left'), back = mk('dir left', icon('back', 34), 'left'), forth = mk('dir right', icon('forth', 34), 'right')
+    left.append(back, forth)
+    // The two arrows are one zone: the thumb slides from one to the other without letting go.
+    let thumb = -1
+    const steer = (x: number | null) => {
+      const middle = (back.getBoundingClientRect().right + forth.getBoundingClientRect().left) / 2
+      this.touch.left = x !== null && x < middle
+      this.touch.right = x !== null && x >= middle
+      back.classList.toggle('held', this.touch.left)
+      forth.classList.toggle('held', this.touch.right)
+    }
+    left.addEventListener('pointerdown', (e) => { e.preventDefault(); left.setPointerCapture(e.pointerId); thumb = e.pointerId; steer(e.clientX); this.begin() })
+    left.addEventListener('pointermove', (e) => { if (e.pointerId === thumb) steer(e.clientX) })
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) left.addEventListener(ev, (e) => { if (e.pointerId === thumb) { thumb = -1; steer(null) } })
     const right = el('div', 'pad-right')
-    right.append(mk('peck', icon('peck', 42), 'peck'), mk('jump', icon('jump', 42), 'jump'))
+    right.append(hold(mk('peck', icon('peck', 42), 'peck'), 'peck'), hold(mk('jump', icon('jump', 42), 'jump'), 'jump'))
     pad.append(left, right)
     return pad
   }
+
+  private tap(key: 'jump' | 'peck'): void { if (this.playing && !this.paused) this.tapped[key] = true }
 
   private begin(): void {
     sound.unlock()
@@ -179,8 +200,9 @@ export class App {
     const k = this.keys
     this.input.left = this.touch.left || k.has('arrowleft') || k.has('a')
     this.input.right = this.touch.right || k.has('arrowright') || k.has('d')
-    this.input.jump = this.touch.jump || k.has(' ') || k.has('arrowup') || k.has('w')
-    this.input.peck = this.touch.peck || k.has('x') || k.has('j') || k.has('k') || k.has('shift')
+    this.input.jump = this.touch.jump || this.tapped.jump || JUMP.some((c) => k.has(c))
+    this.input.peck = this.touch.peck || this.tapped.peck || PECK.some((c) => k.has(c))
+    this.tapped.jump = this.tapped.peck = false
   }
 
   private loop(now: number): void {
@@ -231,6 +253,7 @@ export class App {
   }
 
   private updateHud(): void {
+    this.hearts.hidden = !!this.run.level.gentle
     this.levelPill.textContent = String(this.index + 1)
     this.shellCount.innerHTML = `${icon('shell', 24)}<b>${shellsTaken(this.run)}/${this.run.level.shells.length}</b>`
     this.hearts.innerHTML = Array.from({ length: TUNING.hearts }, (_, i) => `<span class="heart${i < this.run.ruffo.hearts ? '' : ' lost'}">${icon('heart', 22)}</span>`).join('')
@@ -239,6 +262,7 @@ export class App {
   private togglePause(): void {
     if (!this.playing || this.run.done || this.run.over) return
     this.paused = !this.paused
+    this.tapped.jump = this.tapped.peck = false
     if (this.paused) {
       if (this.started) this.platform.gameplayStop()
       this.screens.pause(this.index, () => this.togglePause(), () => this.again())
@@ -288,7 +312,7 @@ export class App {
   }
 
   private async play(index: number): Promise<void> {
-    if (index >= openLevels(this.save, levels.map((l) => l.id)) && !new URLSearchParams(location.search).has('level')) return
+    if (index >= openLevels(this.save, levels.map((l) => l.id)) && !this.anyLevel) return
     // Straight from one level into the next is the natural break.
     if (this.playing && this.platform.adsEnabled) await this.platform.midgame(this.adHooks)
     const run = startRun(levels[index])
@@ -312,6 +336,7 @@ export class App {
   private fresh(): void {
     this.paused = false
     this.started = false
+    this.tapped.jump = this.tapped.peck = false
     this.chanceUsed = false
     this.acc = 0
     this.prev = { x: this.run.ruffo.x, y: this.run.ruffo.y }

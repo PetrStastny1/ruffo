@@ -86,6 +86,8 @@ export interface Level {
   winds?: Wind[]
   vents?: Vent[]
   anchors?: Anchor[]
+  /** Hits and splashes cost no heart here: whoever is still learning the buttons cannot lose. */
+  gentle?: boolean
   /** What the first level teaches, and where. Read by the screen (src/ui/coach.ts), never by the rules. */
   hints?: Hint[]
   /** Below this height Ruffo is in the sea. */
@@ -217,8 +219,9 @@ const NONE: never[] = []
 const approach = (v: number, target: number, step: number) => (v < target ? Math.min(target, v + step) : Math.max(target, v - step))
 
 /** A hit takes a heart and throws Ruffo away from what hurt him. */
-function hit(r: Ruffo, fromX: number, events: Event[]): void {
-  r.hearts--
+function hit(run: Run, fromX: number, events: Event[]): void {
+  const r = run.ruffo
+  if (!run.level.gentle) r.hearts--
   r.hurt = TUNING.hurtTime
   r.slip = false
   r.vx = (r.x < fromX ? -1 : 1) * TUNING.knockback
@@ -435,15 +438,15 @@ export function step(run: Run, input: Input): Event[] {
       r.flapped = false
       events.push({ type: 'stomp', index: i })
     } else if (r.hurt === 0) {
-      hit(r, e.x, events)
+      hit(run, e.x, events)
     }
   }
-  for (const u of L.urchins ?? NONE) if (r.hurt === 0 && near(r, u.x - 0.4, 0.8) && overlaps(me, urchinBox(u))) hit(r, u.x, events)
+  for (const u of L.urchins ?? NONE) if (r.hurt === 0 && near(r, u.x - 0.4, 0.8) && overlaps(me, urchinBox(u))) hit(run, u.x, events)
   for (const a of L.anchors ?? NONE) {
     if (!near(r, a.x - a.len, a.len * 2)) continue
     const at = anchorAt(a, run.ticks)
     const s = TUNING.anchorSize
-    if (r.hurt === 0 && overlaps(me, { x: at.x - s / 2, y: at.y - s / 2, w: s, h: s })) hit(r, at.x, events)
+    if (r.hurt === 0 && overlaps(me, { x: at.x - s / 2, y: at.y - s / 2, w: s, h: s })) hit(run, at.x, events)
   }
 
   // Checkpoints.
@@ -464,7 +467,7 @@ export function step(run: Run, input: Input): Event[] {
   const inSea = r.y + TUNING.height * 0.5 < L.waterY
   if (inSea) {
     run.splashes++
-    r.hearts--
+    if (!L.gentle) r.hearts--
     events.push({ type: 'splash' })
     if (r.hearts > 0) toCheckpoint(run)
   }

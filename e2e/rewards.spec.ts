@@ -36,6 +36,10 @@ const drown = async (page: Page) => {
   })
   await page.waitForSelector('.card.out')
 }
+/** A player who has finished the first level (it cannot be lost). */
+const second = (page: Page) => page.addInitScript(() => {
+  if (!localStorage.getItem('ruffo/save')) localStorage.setItem('ruffo/save', JSON.stringify({ v: 1, shells: 0, stars: { 'coast-1': 1 }, owned: [], wearing: {}, daily: { day: -1, streak: 0 }, sound: false, music: false, lang: 'en' }))
+})
 const play = async (page: Page) => {
   await page.click('.btn.big')
   await page.waitForSelector('.hud:not([hidden])')
@@ -67,6 +71,8 @@ test('a new player starts in the first level and is shown one button at a time',
   await expect(page.locator('.coach > div')).toBeVisible()
   await page.locator('.tbtn.left').tap()
   expect(await calls()).toEqual(['loaded', 'start'])
+  // Nobody loses while learning: the first level shows no hearts.
+  await expect(page.locator('.hearts')).toBeHidden()
   await stand(page, 7)
   await expect(page.locator('.tbtn.jump')).toBeVisible()
   await expect(page.locator('.tbtn.peck')).toBeHidden()
@@ -80,13 +86,49 @@ test('a new player starts in the first level and is shown one button at a time',
   await context.close()
 })
 
+test('thumbs: sliding from one arrow to the other turns Ruffo, a tap within one picture still jumps, nothing overlaps', async ({ browser }) => {
+  const sizes = [[320, 568], [360, 640], [390, 844], [568, 320], [844, 390]]
+  const context = await browser.newContext({ viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true })
+  const page = await context.newPage()
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.goto('/?level=2')
+  await loaded(page)
+  for (const [width, height] of sizes) {
+    await page.setViewportSize({ width, height })
+    const boxes = await page.locator('.tbtn').evaluateAll((all) => all.map((b) => b.getBoundingClientRect().toJSON() as DOMRect))
+    boxes.forEach((a, i) => {
+      expect(a.left, `${width}`).toBeGreaterThanOrEqual(8)
+      expect(a.right, `${width}`).toBeLessThanOrEqual(width - 8)
+      for (const b of boxes.slice(i + 1)) expect(Math.max(b.left - a.right, a.left - b.right, b.top - a.bottom, a.top - b.bottom), `${width}`).toBeGreaterThanOrEqual(12)
+    })
+  }
+  const pressed = () => page.evaluate(() => { const { input } = (window as unknown as { ruffo: { input: Record<string, boolean> } }).ruffo; return [input.left, input.right] })
+  const middle = async (cls: string) => { const b = (await page.locator(cls).boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 } }
+  const cdp = await context.newCDPSession(page), right = await middle('.tbtn.right'), left = await middle('.tbtn.left')
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [right] })
+  await expect.poll(pressed).toEqual([false, true])
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [left] })
+  await expect.poll(pressed).toEqual([true, false])
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await expect.poll(pressed).toEqual([false, false])
+  // Down and up in one go, before any picture is drawn.
+  const jumped = await page.evaluate(async () => {
+    const { ruffo } = window as unknown as Dev, r = ruffo.run().ruffo, from = r.y
+    for (const type of ['keydown', 'keyup']) dispatchEvent(new KeyboardEvent(type, { key: ' ' }))
+    for (let i = 0, top = from; i < 60; i++) { await new Promise(requestAnimationFrame); top = Math.max(top, r.y); if (top > from + 0.3) return true }
+    return false
+  })
+  expect(jumped).toBe(true)
+  await context.close()
+})
+
 test('shells buy a hat, and everything survives a reload', async ({ page }) => {
   await title(page)
   await expect(page.locator('.row .btn')).toHaveCount(2)
   await play(page)
   await finish(page, 14)
   expect(await saved(page)).toMatchObject({ shells: 14, stars: { 'coast-1': 5 } })
-  await page.click('.card .btn.wide')
+  await page.click('.card .btn.next')
   await page.waitForFunction(() => (window as unknown as Dev).ruffo.run().level.id === 'coast-2')
   await finish(page, 99)
   expect(await saved(page)).toMatchObject({ shells: 30, stars: { 'coast-1': 5, 'coast-2': 7 } })
@@ -105,21 +147,24 @@ test('shells buy a hat, and everything survives a reload', async ({ page }) => {
 })
 
 test('out of hearts: one second chance for shells, then from the beginning', async ({ page }) => {
+  await second(page)
   await title(page)
   await page.evaluate(() => { (window as unknown as Dev).ruffo.save.shells = 30 })
   await play(page)
   await page.keyboard.press('ArrowRight')
   await drown(page)
-  await page.click('.card.out .btn.wide')
+  await page.click('.card.out .btn.chance')
   expect(await page.evaluate(() => { const r = (window as unknown as Dev).ruffo.run(); return [r.ruffo.hearts, r.taken.filter(Boolean).length, r.over] })).toEqual([3, 5, false])
   expect((await saved(page)).shells).toBe(10)
   await drown(page)
-  await expect(page.locator('.card.out .btn.wide')).toHaveCount(0)
-  await page.click('.card.out .btn')
+  await expect(page.locator('.card.out .btn.chance')).toHaveCount(0)
+  await page.click('.card.out .btn.again')
   expect(await page.evaluate(() => (window as unknown as Dev).ruffo.run().taken.some(Boolean))).toBe(false)
 })
 
 test('on a portal with ads: doubling the shells and the second chance are offered, and only a watched ad counts', async ({ page }) => {
+  // Six cards on three screen sizes, drawn without a graphics card.
+  test.setTimeout(240_000)
   await page.addInitScript(() => {
     const w = window as unknown as { PokiSDK: unknown; watched: boolean; calls: string[] }
     w.watched = false
@@ -132,22 +177,41 @@ test('on a portal with ads: doubling the shells and the second chance are offere
   await title(page, '/?platform=poki')
   await play(page)
   await finish(page, 10)
+  // Poki's rules for a rewarded button: a clapper, never green, the ordinary way on beside or above it and at least as big.
+  const rules = async (ordinary: string) => {
+    for (const size of [{ width: 360, height: 640 }, { width: 844, height: 390 }, { width: 1280, height: 720 }]) {
+      await page.setViewportSize(size)
+      const [o, ad] = [(await page.locator(ordinary).boundingBox())!, (await page.locator('.card .btn.ad').boundingBox())!]
+      expect(o.width * o.height).toBeGreaterThanOrEqual(ad.width * ad.height - 1)
+      expect(o.y).toBeLessThanOrEqual(ad.y + 0.5)
+      expect(ad.y + ad.height).toBeLessThanOrEqual(size.height)
+      await page.screenshot({ path: `test-results/${ordinary.replace(/\W+/g, '-')}-${size.width}.png` })
+    }
+  }
+  await page.waitForTimeout(400)
+  await rules('.card .btn.next')
+  // Not watched to the end: nothing gained, and the offer goes without a word.
   await page.click('.card .btn.ad')
-  await expect(page.locator('.card .btn.ad')).toBeEnabled()
+  await expect(page.locator('.card .btn.ad')).toHaveCount(0)
   expect((await saved(page)).shells).toBe(10)
   await page.evaluate(() => { (window as unknown as { watched: boolean }).watched = true })
+  await page.click('.card .btn.next')
+  await page.waitForFunction(() => (window as unknown as Dev).ruffo.run().level.id === 'coast-2')
+  await finish(page, 10)
   await page.click('.card .btn.ad')
   await expect(page.locator('.gain em')).toBeVisible()
   await expect(page.locator('.card .btn.ad')).toHaveCount(0)
-  expect((await saved(page)).shells).toBe(20)
-  await page.click('.card .btn.wide')
-  await page.waitForFunction(() => (window as unknown as Dev).ruffo.run().level.id === 'coast-2')
+  expect((await saved(page)).shells).toBe(30)
+  await page.click('.card .btn.next')
+  await page.waitForFunction(() => (window as unknown as Dev).ruffo.run().level.id === 'coast-3')
   await page.keyboard.press('ArrowRight')
   await drown(page)
+  await page.waitForTimeout(400)
+  await rules('.card.out .btn.again')
   await page.click('.card.out .btn.ad')
   await expect(page.locator('.card')).toHaveCount(0)
-  expect((await saved(page)).shells).toBe(20)
-  expect(await page.evaluate(() => (window as unknown as { calls: string[] }).calls)).toEqual(['loaded', 'start', 'stop', 'break', 'start', 'stop', 'start'])
+  expect((await saved(page)).shells).toBe(30)
+  expect(await page.evaluate(() => (window as unknown as { calls: string[] }).calls)).toEqual(['loaded', 'start', 'stop', 'break', 'start', 'stop', 'break', 'start', 'stop', 'start'])
 })
 
 test('the last level of a world shows the next one, and the map opens it', async ({ page }) => {
@@ -162,7 +226,7 @@ test('the last level of a world shows the next one, and the map opens it', async
   await expect(page.locator('.card .world')).toContainText('White Islands')
   await page.waitForTimeout(1500)
   await page.screenshot({ path: 'test-results/new-world.png' })
-  await page.click('.card .btn.wide')
+  await page.click('.card .btn.next')
   await page.waitForFunction(() => (window as unknown as Dev).ruffo.run().level.id === 'isles-1')
   await page.click('.hud .btn')
   await page.click('.card .pair .btn:nth-child(2)')

@@ -82,10 +82,10 @@ def mix(info, music_from):
         for delay, x in sounds(e['type']):
             i = int((e['t'] + delay) * RATE)
             out[i:i + len(x)] += x[:len(out) - i]
-    i = int(music_from * RATE) % (len(S['music']) - n)
+    i = int(info.get('music', music_from) * RATE) % (len(S['music']) - n)
     out[:n] += S['music'][i:i + n] * 0.3
     out = out[:n] * 0.8
-    fade = int(0.35 * RATE)
+    fade = int(info.get('fade', 0.35) * RATE)
     out[-fade:] *= np.linspace(1, 0, fade)
     out[:800] *= np.linspace(0, 1, 800)
     return np.tanh(out * 1.1)

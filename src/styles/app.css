@@ -28,7 +28,11 @@ h2, p { margin: 0; }
 .btn:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 .btn.quiet { color: var(--ivory); background: var(--sea-light); box-shadow: 0 5px 0 var(--sea-deep), inset 0 0 0 2px rgba(255, 255, 255, 0.12); }
 .btn.quiet:active:not(:disabled) { box-shadow: 0 1px 0 var(--sea-deep), inset 0 0 0 2px rgba(255, 255, 255, 0.12); }
-.btn.ad { color: #06332a; background: linear-gradient(#7fe6cf, var(--teal) 55%); box-shadow: 0 5px 0 var(--teal-deep), inset 0 0 0 2px rgba(255, 255, 255, 0.3); }
+/* A video first: never green (Poki), and never bigger than the ordinary way on (.choice makes them equal). */
+.btn.ad { color: #fff; background: linear-gradient(var(--violet-light), var(--violet) 55%); box-shadow: 0 5px 0 var(--violet-deep), inset 0 0 0 2px rgba(255, 255, 255, 0.3); }
+.btn.ad:active:not(:disabled) { box-shadow: 0 1px 0 var(--violet-deep), inset 0 0 0 2px rgba(255, 255, 255, 0.3); }
+.btn.ad > span { display: inline-flex; align-items: center; gap: 6px; }
+.btn.ad:disabled { opacity: 0.6; }
 .btn.round { width: 46px; min-height: 46px; height: 46px; padding: 0; border-radius: 50%; }
 .btn.wide { width: 100%; }
 @media (hover: hover) { .btn:hover:not(:disabled) { filter: brightness(1.08); } }
@@ -41,12 +45,18 @@ h2, p { margin: 0; }
 .hearts { gap: 3px; padding: 5px 12px; }
 .heart { color: var(--coral); }
 .heart.lost { color: var(--off); }
-.pad { position: absolute; left: 0; right: 0; bottom: calc(14px + var(--safe-b)); display: flex; justify-content: space-between; padding: 0 calc(16px + var(--safe-r)) 0 calc(16px + var(--safe-l)); pointer-events: none; }
-.pad-left, .pad-right { display: flex; gap: 14px; align-items: flex-end; }
-.tbtn { pointer-events: auto; display: grid; place-items: center; width: 78px; height: 78px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, 0.7); background: rgba(22, 34, 64, 0.42); color: #fff; padding: 0; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.tbtn:active { filter: brightness(1.25); transform: scale(0.95); }
-.tbtn.jump { width: 92px; height: 92px; background: rgba(255, 194, 58, 0.8); color: var(--ink); }
-.tbtn.peck { width: 76px; height: 76px; background: rgba(238, 96, 60, 0.75); }
+.pad { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none; --b: 78px; }
+.pad-left, .pad-right { display: flex; gap: 18px; align-items: flex-end; }
+/* The whole corner steers, not only the two circles. */
+.pad-left { gap: 14px; padding: 34px 24px calc(14px + var(--safe-b)) calc(16px + var(--safe-l)); pointer-events: auto; touch-action: none; }
+.pad-right { padding: 0 calc(16px + var(--safe-r)) calc(14px + var(--safe-b)) 0; }
+.tbtn { pointer-events: auto; display: grid; place-items: center; width: var(--b); height: var(--b); box-sizing: border-box; border-radius: 50%; border: 3px solid rgba(255, 255, 255, 0.7); background: rgba(22, 34, 64, 0.42); color: #fff; padding: 0; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.tbtn.held { filter: brightness(1.25); transform: scale(0.95); }
+.tbtn.jump { width: calc(var(--b) + 14px); height: calc(var(--b) + 14px); background: rgba(255, 194, 58, 0.8); color: var(--ink); }
+/* A narrow phone: the bill over the jump, so that no thumb meets two buttons. */
+@media (max-width: 480px) { .pad-right { flex-direction: column; align-items: center; gap: 20px; } }
+@media (max-width: 350px) { .pad { --b: 68px; } }
+.tbtn.peck { background: rgba(238, 96, 60, 0.75); }
 /* The first level hands out the buttons one by one. */
 .pad.learning .jump:not(.known), .pad.learning .peck:not(.known) { visibility: hidden; }
 .pad.learning .known { animation: hand-out 0.45s var(--pop); }
@@ -135,6 +145,12 @@ h2, p { margin: 0; }
 .card .note { color: var(--ivory-dim); font-size: 17px; }
 .card .close { position: absolute; top: 10px; right: 10px; width: 40px; height: 40px; min-height: 40px; }
 .card .cost { display: inline-flex; align-items: center; gap: 4px; }
+/* The ways on from a card: side by side and equal, on a tall screen one under another. */
+.choice { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.choice .btn { min-height: 58px; min-width: 0; padding: 8px 12px; }
+.choice .btn:first-child:last-child, .choice .btn.quiet { grid-column: 1 / -1; }
+.choice .btn.quiet { min-height: 46px; }
+.card.out { width: min(100%, 520px); }
 .pair { display: flex; gap: 10px; }
 .pair .btn { flex: 1 1 0; min-width: 0; font-size: 17px; padding: 8px 10px; }
 .switches { display: flex; gap: 10px; }
@@ -187,6 +203,8 @@ h2, p { margin: 0; }
   .caption { position: static; width: auto; padding: 6px 22px; font-size: 15px; }
   .caption b { font-size: 17px; }
   .cols { grid-template-columns: 1fr; gap: 14px; }
+  .choice { grid-template-columns: 1fr; }
+  .card.out { width: min(100%, 380px); }
   .card.result { width: min(100%, 400px); }
 }
 @media (max-width: 420px) {
@@ -194,11 +212,15 @@ h2, p { margin: 0; }
   .days { gap: 4px; }
   .head h2 { font-size: 23px; }
 }
+/* ---------- a big monitor ---------- */
+@media (min-width: 1400px) and (min-height: 760px) { .hud, .card, .coach > div, .title-body, .top, .panel, .caption { zoom: 1.35; } }
 /* ---------- a phone on its side ---------- */
 @media (max-height: 430px) and (min-aspect-ratio: 1/1) {
   .card { gap: 9px; padding: 11px 16px 15px; }
   .card h2 { font-size: 24px; }
   .btn { min-height: 44px; }
+  .choice .btn { min-height: 50px; }
+  .choice .btn.quiet { min-height: 42px; }
   .btn.big { min-height: 62px; font-size: 27px; }
   .btn.tile { min-height: 58px; }
   .head { padding-bottom: 6px; }

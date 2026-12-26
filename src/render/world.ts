@@ -89,6 +89,9 @@ export class World {
   private camX = 0
   private camY = 3
   private lead = 0
+  /** How far the camera has moved back, and where Ruffo last stood. */
+  private back = 0
+  private stood = 0
   private squash = 0
   /** 1 = his own height; squashed on landing, stretched in the jump, always on the way there and never at once. */
   private stretch = 1
@@ -211,6 +214,8 @@ export class World {
     this.camX = run.level.start.x
     this.camY = 3
     this.lead = 0
+    this.back = 0
+    this.stood = run.level.start.y
     const stone = new MeshStandardMaterial({ map: stoneTexture(), roughness: 0.9 })
     const grass = new MeshStandardMaterial({ color: '#7cc24a', roughness: 0.8 })
     const wood = new MeshStandardMaterial({ color: '#9a6a3c', roughness: 0.85 })
@@ -526,6 +531,8 @@ export class World {
     this.coast?.frame(this.time, at.x)
     this.gadgets?.frame(run, dt, this.time, tick)
     const r = run.ruffo
+    // Before the first tick the rules have not looked at the ground yet, but he already stands on it.
+    const air = !r.onGround && run.ticks > 0
     this.ruffo.position.set(at.x, at.y, 0)
     if (this.model) this.model.scale.x = 1
     // He turns through the camera's side, quickly but not in a single frame.
@@ -544,10 +551,10 @@ export class World {
       // Turn to the camera and hop: Big beak. Bigger ego.
       this.ruffo.rotation.y = this.yaw + Math.sin(this.time * 2) * 0.3
       this.ruffo.position.y = at.y + Math.abs(Math.sin(this.time * 6)) * 0.35
-    } else if (!r.onGround) this.play(r.vy > 0 ? 'jump' : 'fall')
+    } else if (air) this.play(r.vy > 0 ? 'jump' : 'fall')
     else if (Math.abs(r.vx) > 0.5) this.play('run')
     else this.play('idle')
-    if (!r.onGround) {
+    if (air) {
       const a = this.actions.get(World.CLIPS.jump)
       const want = AIR.down + (AIR.up - AIR.down) * Math.max(0, Math.min(1, (r.vy + 9) / 12))
       this.airPose += (want - this.airPose) * Math.min(1, dt * 7)
@@ -556,11 +563,11 @@ export class World {
     this.face?.release()
     this.wings?.release()
     this.mixer?.update(dt)
-    this.wings?.update(dt, !r.onGround && !run.done)
+    this.wings?.update(dt, air && !run.done)
     this.wardrobe?.update()
     if (this.face) this.face.hat = this.wardrobe?.hatOn ?? false
     // Left standing around, Ruffo loses his patience: a temper, a grumble, a stamp.
-    if (r.onGround && Math.abs(r.vx) < 0.1 && !run.done && !run.over && dt > 0) {
+    if (!air && Math.abs(r.vx) < 0.1 && !run.done && !run.over && dt > 0) {
       this.idleT += dt
       if (this.idleT > 6) {
         this.idleT = 0
@@ -610,10 +617,14 @@ export class World {
     this.lead += (r.facing * lead - this.lead) * Math.min(1, dt * 2)
     this.camX += (at.x + this.lead + r.vx * 0.15 - this.camX) * Math.min(1, dt * 7)
     // Falling: the camera drops ahead of Ruffo so the landing (or the sea) is in view.
-    const falling = !r.onGround && r.vy < 0
-    const targetY = Math.max(2.2, at.y + 1.8 + (falling ? r.vy * 0.2 : 0))
+    const falling = air && r.vy < 0
+    if (!air) this.stood = at.y
+    // High over the last ground (a sail drum, a geyser): look further down and from further away, so the landing is in the picture.
+    const high = portrait ? 0 : Math.max(0, Math.min(6, at.y - this.stood - 1.6))
+    this.back += (high * 0.5 - this.back) * Math.min(1, dt * 3)
+    const targetY = Math.max(2.2, at.y + 1.8 - high * 0.5 + (falling ? r.vy * 0.2 : 0))
     this.camY += (targetY - this.camY) * Math.min(1, dt * (falling ? 9 : 4))
-    const dist = portrait ? 14 : 10.5
+    const dist = portrait ? 14 : 10.5 + this.back
     // The higher Ruffo gets, the less the camera looks down: the horizon sinks a little, and the whole picture lives with the jump.
     this.camera.position.set(this.camX, this.camY + 0.9 - (this.camY - 2.2) * TILT, dist)
     this.camera.lookAt(this.camX, this.camY + 0.4, 0)

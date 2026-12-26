@@ -19,6 +19,7 @@ for (const [name, shot] of shots) {
     ruffo.film([])
     const w = ruffo.world, run = ruffo.run(), r = run.ruffo
     const [W, H] = s.size
+    run.ticks = 1 // in the air, not waiting for the first tick
     Object.assign(r, { x: s.at[0], y: s.at[1], vx: 5, vy: s.vy, onGround: false, facing: 1, hurt: 0, peck: 0 })
     w.mood(s.mood, 99)
     const at = { x: r.x, y: r.y }

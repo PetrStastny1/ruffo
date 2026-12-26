@@ -24,6 +24,6 @@ export interface Shot {
 export const SHOTS: Record<string, Shot> = {
   boot: { level: 1, size: [560, 560], at: [30, 6], turn: -0.75, tilt: 0.1, mood: 'smug', beat: 0.1, vy: 3, eye: { dist: 7.5, up: 0.1, dx: 0.1, dy: 0.05, fov: 22 }, alone: true },
   // Poki wants a square without text: one clear figure in motion, simple ground, nothing like its own #83FFE7.
-  'poki-attack': { level: 3, size: [1024, 1024], at: [30, 3.75], turn: -0.7, tilt: -0.35, mood: 'grumpy', beat: 0.12, vy: 4, eye: { dist: 3.05, up: -0.1, dx: 0.62, dy: -0.18, fov: 44 }, crab: [1.2, -0.62, 1] },
+  'poki-attack': { level: 1, size: [1024, 1024], at: [104, 1.72], turn: -0.7, tilt: -0.35, mood: 'grumpy', beat: 0.12, vy: 4, eye: { dist: 3.6, up: 0.05, dx: 0.68, dy: -0.4, fov: 44 }, crab: [1.2, -0.72, 1] },
   'poki-portrait': { level: 10, size: [1024, 1024], at: [24.5, 3.75], turn: -0.85, tilt: 0, mood: 'smug', beat: 0.12, vy: 4, eye: { dist: 2.3, up: 0.55, dx: 0.38, dy: 0.45, fov: 44 } },
 }

@@ -223,7 +223,7 @@ export class Screens {
           world.mood('laugh', 2)
           draw()
         }))
-      } else foot.appendChild(el('p', 'hint', t('short', { n: item.price - save.shells })))
+      } else foot.appendChild(el('p', 'hint', item.price - save.shells === 1 ? t('short1') : t('short', { n: item.price - save.shells })))
     }
     const pick = (item: Item) => {
       sound.tap()
@@ -330,27 +330,35 @@ export class Screens {
     draw()
   }
 
-  /** Out of hearts: a second chance for shells or an ad, once per run, or from the beginning. */
+  /**
+   * A button that shows a video first. Portals want it marked with a film clapper, never green, and with the ordinary way on
+   * at least as big, beside it or above it (Poki, requirements-quality). An ad that was not watched or did not come takes the
+   * offer away without a word.
+   */
+  private offer(to: HTMLElement, label: string, reward: () => void): void {
+    const ad = button('ad', `${icon('video', 32)}<span>${label}</span>`, async () => {
+      ad.disabled = true
+      if (await this.host.reward()) reward()
+      else ad.remove()
+    })
+    to.appendChild(ad)
+  }
+
+  /** Out of hearts: from the beginning, or a second chance for an ad or for shells, once per run. */
   out(lost: number, chance: 'none' | 'offer', goOn: () => void, again: () => void): void {
     const { save, platform } = this.host
     const c = this.card('out', true)
-    c.append(el('h2', '', t('outTitle')), el('p', 'note', lost > 0 ? t('outNote', { n: lost }) : t('outNone')))
+    c.append(el('h2', '', t('outTitle')), el('p', 'note', lost > 1 ? t('outNote', { n: lost }) : lost ? t('outNote1') : t('outNone')))
+    const choice = el('div', 'choice')
+    choice.appendChild(button('again', `${icon('rotate-ccw', 22)} ${t('restart')}`, again))
     if (chance === 'offer') {
+      if (platform.adsEnabled) this.offer(choice, t('chance'), goOn)
       if (save.shells >= SECOND_CHANCE) {
-        c.appendChild(button('wide', `${t('chance')} <span class="cost">${icon('shell', 20)}${SECOND_CHANCE}</span>`, () => { save.shells -= SECOND_CHANCE; store(save); goOn() }))
-      }
-      if (platform.adsEnabled) {
-        const ad = button('wide ad', `${icon('clapperboard', 22)} ${t('chance')}`, async () => {
-          ad.disabled = true
-          if (await this.host.reward()) goOn()
-          else ad.disabled = false
-        })
-        c.appendChild(ad)
+        choice.appendChild(button('quiet chance', `${t('chance')} <span class="cost">${icon('shell', 20)}${SECOND_CHANCE}</span>`, () => { save.shells -= SECOND_CHANCE; store(save); goOn() }))
       }
     }
-    const row = el('div', 'pair')
-    row.append(button('quiet', `${icon('rotate-ccw', 20)} ${t('restart')}`, again), button('quiet', `${icon('house', 20)} ${t('home')}`, () => this.host.home()))
-    c.appendChild(row)
+    choice.appendChild(button('quiet', `${icon('house', 20)} ${t('home')}`, () => this.host.home()))
+    c.appendChild(choice)
   }
 
   /** The level is finished and already in the bank. */
@@ -369,14 +377,6 @@ export class Screens {
       const gain = el('div', 'gain', `${icon('shell', 34)}<b>+${doubled ? r.shells * 2 : r.shells}</b>${doubled ? `<em>${t('doubled')}</em>` : ''}`)
       const left = el('div', 'col')
       left.append(stars, gain)
-      if (platform.adsEnabled && !doubled && r.shells > 0) {
-        const ad = button('ad', `${icon('clapperboard', 20)} ${t('double', { n: r.shells })}${icon('shell', 20)}`, async () => {
-          ad.disabled = true
-          if (await this.host.reward()) { doubled = true; save.shells += r.shells; store(save); sound.fanfare() }
-          draw(false)
-        })
-        left.appendChild(ad)
-      }
       const right = el('div', 'col')
       const goal = nextItem(save)
       if (goal) {
@@ -394,13 +394,18 @@ export class Screens {
         banner.style.backgroundImage = `url(${import.meta.env.BASE_URL}world-${next}.webp)`
         right.appendChild(banner)
       }
-      if (!last) right.appendChild(button('wide', `${t('next')} ${icon('arrow-right', 24)}`, () => { sound.tap(); this.host.play(r.index + 1) }))
-      const row = el('div', 'pair')
-      row.append(button('quiet', `${icon('rotate-ccw', 20)} ${t('again')}`, r.again), button('quiet', `${icon('house', 20)} ${t('home')}`, () => this.host.home()))
-      right.appendChild(row)
       const cols = el('div', 'cols')
       cols.append(left, right)
-      c.appendChild(cols)
+      const choice = el('div', 'choice')
+      const home = button(last ? 'next' : 'quiet', `${icon('house', 20)} ${t('home')}`, () => this.host.home())
+      choice.appendChild(last ? home : button('next', `${t('next')} ${icon('arrow-right', 24)}`, () => { sound.tap(); this.host.play(r.index + 1) }))
+      if (platform.adsEnabled && !doubled && r.shells > 0) {
+        this.offer(choice, `${t('double', { n: r.shells })}${icon('shell', 22)}`, () => { doubled = true; save.shells += r.shells; store(save); sound.fanfare(); draw(false) })
+      }
+      const row = el('div', 'pair')
+      row.append(button('quiet', `${icon('rotate-ccw', 20)} ${t('again')}`, r.again))
+      if (!last) row.append(home)
+      c.append(cols, choice, row)
     }
     draw(true)
   }

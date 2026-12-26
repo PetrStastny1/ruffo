@@ -2,7 +2,6 @@
 const LINES: Record<string, string> = {
   'shopping-bag': '<path d="M16 10a4 4 0 0 1-8 0" /> <path d="M3.103 6.034h17.794" /> <path d="M3.4 5.467a2 2 0 0 0-.4 1.2V20a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6.667a2 2 0 0 0-.4-1.2l-2-2.667A2 2 0 0 0 17 2H7a2 2 0 0 0-1.6.8z" />',
   'gift': '<path d="M12 7v14" /> <path d="M20 11v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8" /> <path d="M7.5 7a1 1 0 0 1 0-5A4.8 8 0 0 1 12 7a4.8 8 0 0 1 4.5-5 1 1 0 0 1 0 5" /> <rect x="3" y="7" width="18" height="4" rx="1" />',
-  'clapperboard': '<path d="m12.296 3.464 3.02 3.956" /> <path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3z" /> <path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /> <path d="m6.18 5.276 3.1 3.899" />',
   'check': '<path d="M20 6 9 17l-5-5" />',
   'pause': '<rect x="14" y="3" width="5" height="18" rx="1" /> <rect x="5" y="3" width="5" height="18" rx="1" />',
   'rotate-ccw': '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /> <path d="M3 3v5h5" />',
@@ -23,6 +22,8 @@ const PICTURES: Record<string, string> = {
   shell: '<path d="M16 28c-2.2 0-3.6-1-4.4-2.6C6.4 23.6 2.6 18.6 2.6 13.2 2.6 7 8.4 3 16 3s13.4 4 13.4 10.2c0 5.4-3.8 10.4-9 12.2C19.6 27 18.2 28 16 28Z" fill="#ffc23a" stroke="#8a4d06" stroke-width="2" stroke-linejoin="round"/><path d="M16 5v20M10.4 6.2l3 18.4M21.6 6.2l-3 18.4M5.8 9.6l5.8 14.2M26.2 9.6l-5.8 14.2" stroke="#c57d12" stroke-width="1.7" stroke-linecap="round" fill="none"/><path d="M7.5 8.6C9.7 6.2 12.6 5.2 15 5" stroke="#fff0b8" stroke-width="1.8" stroke-linecap="round" fill="none"/>',
   star: '<path d="M16 2.8l4 8.4 9.2 1.2-6.7 6.4 1.7 9.2L16 23.5 7.8 28l1.7-9.2L2.8 12.4 12 11.2Z" fill="currentColor" stroke="rgba(60,30,0,0.55)" stroke-width="1.8" stroke-linejoin="round"/>',
   heart: '<path d="M16 28C8 22 3 17.5 3 11.6 3 7.6 6 5 9.4 5c2.8 0 5.2 1.6 6.6 4.2C17.4 6.6 19.8 5 22.6 5 26 5 29 7.6 29 11.6 29 17.5 24 22 16 28Z" fill="currentColor" stroke="rgba(60,0,10,0.5)" stroke-width="1.8" stroke-linejoin="round"/>',
+  // The film clapper on every button that shows a video first.
+  video: '<path d="M3 13.5H29V25.5A3 3 0 0 1 26 28.5H6A3 3 0 0 1 3 25.5Z" fill="#20284a" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><path d="M2.6 11 26.6 3.6 28.2 8.6 4.2 14Z" fill="#fff" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><path d="M6.6 9.8 10.4 12.6M13 7.8 16.8 11.2M19.4 5.8 23.2 9.7" stroke="#20284a" stroke-width="3"/><path d="M13 17.4 20.4 21.2 13 25Z" fill="#ffc23a" stroke="#ffc23a" stroke-width="1.4" stroke-linejoin="round"/>',
   play: '<path d="M9 5.5 26 16 9 26.5Z" fill="currentColor" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/>',
   peck: '<path d="M3 13Q14 5 29 14 17 25 3 20Z" fill="#ffd24a" stroke="#5a3200" stroke-width="2" stroke-linejoin="round"/><path d="M5 16.5Q17 15 27 14" stroke="#5a3200" stroke-width="1.7" fill="none"/>',
   jump: '<path d="M16 4 27 16H20.5V24H11.5V16H5Z" fill="currentColor"/><path d="M8 28.5H24" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>',

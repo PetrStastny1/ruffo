@@ -162,6 +162,16 @@ test('falling into the sea with the last heart ends the level too; hearts never 
   assert.equal(run.ruffo.hearts, 0)
 })
 
+test('the first level cannot be lost: hits and splashes cost no heart there', () => {
+  const [first] = levels, run = startRun(first)
+  assert.ok(first.gentle && levels.slice(1).every((l) => !l.gentle))
+  for (let i = 0; i < 5; i++) {
+    Object.assign(run.ruffo, { x: 17, y: -3, onGround: false, hurt: 0 })
+    assert.ok(step(run, idle).some((e) => e.type === 'splash'))
+  }
+  assert.deepEqual([run.ruffo.hearts, run.over, run.splashes], [TUNING.hearts, false, 5])
+})
+
 test('a second chance goes on from the last checkpoint with full hearts and keeps the shells', () => {
   const run = startRun({ ...flat, checkpoints: [{ x: 6, y: 1 }] })
   assert.equal((revive(run), run.over), false)

@@ -7,7 +7,7 @@ import { startRun } from '../src/game/logic/run.ts'
 
 const [out = '/tmp/screens'] = process.argv.slice(2)
 /** Level and second of the bot's run. */
-const MOMENTS: [number, number][] = [[24, 5.75], [44, 14.72], [75, 6.76]]
+const MOMENTS: [number, number][] = [[24, 5.75], [44, 14.72], [98, 6.75]]
 mkdirSync(out, { recursive: true })
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH ?? '/usr/bin/google-chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--mute-audio'] })
 for (const [i, [n, at]] of MOMENTS.entries()) {
